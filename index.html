@@ -1,0 +1,1705 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>스파클 스마트 물류비 계산기</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter & Noto Sans KR 폰트 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Leaflet 지도 CSS/JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- 카카오 우편번호 서비스 (인라인 임베드용) -->
+  <script src="https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'media',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans KR"', 'Inter', 'system-ui', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* 커스텀 스크롤바 및 지도 높이 설정 */
+    #map {
+      width: 100%;
+      height: 340px;
+      z-index: 10;
+    }
+    @media (min-width: 1024px) {
+      #map {
+        height: 410px;
+      }
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.5);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-sky-500 selection:text-white">
+
+  <!-- 알림 메시지 배너 (alert 대체) -->
+  <div id="toastBanner" class="fixed bottom-5 right-5 z-[9999] hidden max-w-sm rounded-xl bg-slate-900 dark:bg-sky-600 px-4 py-3 text-sm font-medium text-white shadow-xl border border-slate-700/60 transition-all">
+    <span id="toastText"></span>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- 1. 접근 코드 로그인 게이트 화면                           -->
+  <!-- ========================================================= -->
+  <div id="loginGate" class="fixed inset-0 z-[5000] flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-2xl border border-slate-200 dark:border-slate-800">
+      <div class="flex items-center gap-3 mb-5">
+        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-600 text-white font-extrabold text-lg shadow-md">
+          💧
+        </div>
+        <div>
+          <h1 class="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">스파클 스마트 물류비 계산기</h1>
+          <p class="text-xs text-slate-500 dark:text-slate-400">담당자 인증 후 배차·물류비 계산 및 시트 동기화 이용</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="space-y-4">
+        <div>
+          <label for="accessCodeInput" class="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            접근 코드(비밀번호)
+          </label>
+          <input
+            id="accessCodeInput"
+            type="password"
+            autocomplete="current-password"
+            placeholder="접근 코드를 입력하세요 (기본: sparkle2026)"
+            class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+            required
+          />
+          <p id="loginErrorMsg" class="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hidden">
+            접근 코드가 일치하지 않습니다. 다시 확인해 주세요.
+          </p>
+        </div>
+
+        <button
+          type="submit"
+          class="w-full rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] px-4 py-3 text-sm font-bold text-white shadow-md transition"
+        >
+          로그인 및 계산기 열기
+        </button>
+      </form>
+
+      <div class="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <span>기본 코드: <code class="font-semibold text-slate-700 dark:text-slate-300">sparkle2026</code></span>
+        <span>구글 시트 토큰 보호 적용</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- 2. 메인 앱 컨테이너 (로그인 후 표시)                       -->
+  <!-- ========================================================= -->
+  <div id="mainApp" class="hidden min-h-screen flex flex-col">
+    <!-- 상단 헤더 -->
+    <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+      <div class="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-600 text-white text-lg font-bold shadow">
+            💧
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+                스파클 스마트 물류비 계산기
+              </h1>
+              <span id="syncStatusBadge" class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                <span id="syncDot" class="h-2 w-2 rounded-full bg-amber-500"></span>
+                <span id="syncStatusText">시트 확인 중</span>
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
+              5대 공장·거점 기반 실시간 도로 주행거리 · 파레트 적재 · 단가 산출
+            </p>
+          </div>
+        </div>
+
+        <!-- 헤더 우측 액션 버튼들 -->
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            id="btnSyncNow"
+            class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+          >
+            ↻ 시트 동기화
+          </button>
+          <button
+            type="button"
+            id="btnOpenSettings"
+            class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+          >
+            ⚙ 시트/보안 설정
+          </button>
+          <button
+            type="button"
+            id="btnLockApp"
+            class="rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 px-3 py-2 text-xs font-semibold text-white transition"
+          >
+            🔒 잠금
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 메인 2단 대시보드 (PC 2열, 모바일 1열) -->
+    <main class="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- ------------------------------------------------------- -->
+      <!-- 좌측 컬럼 (lg:col-span-5): 출발지/도착지/적재/요율 설정 -->
+      <!-- ------------------------------------------------------- -->
+      <section class="lg:col-span-5 space-y-5">
+
+        <!-- 출발지(5대 공장 + 거점) 카드 -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm border border-slate-200 dark:border-slate-800">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <span class="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+              출발지 (5대 공장 · 주요 거점)
+            </h2>
+            <button
+              type="button"
+              id="btnPinOrigin"
+              class="rounded-lg px-2.5 py-1 text-xs font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition"
+            >
+              지도 클릭: 출발지
+            </button>
+          </div>
+
+          <!-- 5대 생산공장 원클릭 버튼 -->
+          <div class="mb-2">
+            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">5대 생산공장 (선택 시 기본 품목·운행방식 자동 세팅)</div>
+            <div id="factoryChips" class="grid grid-cols-3 sm:grid-cols-5 gap-1.5"></div>
+          </div>
+
+          <!-- 주요 물류/영업 거점 칩 -->
+          <div class="mb-3">
+            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">주요 거점</div>
+            <div id="originHubChips" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <!-- 출발지 입력 + 카카오 주소검색 버튼 -->
+          <div class="flex gap-2">
+            <input
+              id="originInput"
+              type="text"
+              placeholder="출발지 주소 또는 공장명 입력"
+              class="flex-1 min-w-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              id="btnPostcodeOrigin"
+              class="shrink-0 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold px-3 py-2.5 text-xs shadow-sm transition"
+            >
+              주소검색
+            </button>
+          </div>
+          <p id="originCoordLabel" class="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate"></p>
+        </div>
+
+        <!-- 도착지(거래처/대리점/즐겨찾기) 카드 -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm border border-slate-200 dark:border-slate-800">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <span class="inline-block h-2.5 w-2.5 rounded-full bg-rose-500"></span>
+              도착지 (거래처 · 대리점 · 즐겨찾기)
+            </h2>
+            <button
+              type="button"
+              id="btnPinDest"
+              class="rounded-lg px-2.5 py-1 text-xs font-semibold border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 hover:bg-rose-100 transition"
+            >
+              지도 클릭: 도착지
+            </button>
+          </div>
+
+          <!-- 즐겨찾기 도착지 칩 목록 -->
+          <div class="mb-3">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">저장된 도착지 / 주요 권역</span>
+              <button
+                type="button"
+                id="btnSaveFavorite"
+                class="text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline"
+              >
+                ★ 현재 도착지 즐겨찾기 추가
+              </button>
+            </div>
+            <div id="destChips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto custom-scrollbar pr-1"></div>
+          </div>
+
+          <!-- 도착지 입력 + 카카오 주소검색 버튼 -->
+          <div class="flex gap-2">
+            <input
+              id="destInput"
+              type="text"
+              placeholder="도착지 도로명·지번 주소 또는 거래처명 입력"
+              class="flex-1 min-w-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              id="btnPostcodeDest"
+              class="shrink-0 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold px-3 py-2.5 text-xs shadow-sm transition"
+            >
+              주소검색
+            </button>
+          </div>
+          <p id="destCoordLabel" class="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate"></p>
+        </div>
+
+        <!-- 품목 · 적재 기준 · 운행 및 시세 보정 카드 -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
+          <h2 class="text-sm font-extrabold text-slate-900 dark:text-white">품목 · 적재 수량 · 운행 설정</h2>
+
+          <!-- 품목 선택 -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">품목 규격</label>
+            <div class="grid grid-cols-3 gap-2" id="itemButtons">
+              <button type="button" data-item="PC_18_9L" class="item-btn rounded-xl border px-3 py-2.5 text-xs font-bold transition">
+                PC 18.9L
+              </button>
+              <button type="button" data-item="PET_2L" class="item-btn rounded-xl border px-3 py-2.5 text-xs font-bold transition">
+                PET 2L
+              </button>
+              <button type="button" data-item="PET_500ML" class="item-btn rounded-xl border px-3 py-2.5 text-xs font-bold transition">
+                PET 500ml
+              </button>
+            </div>
+          </div>
+
+          <!-- 파레트 수량 & 파레트당 적재수량 -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="palletSelect" class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                적재 파레트 수
+              </label>
+              <select
+                id="palletSelect"
+                class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+              >
+                <option value="18">18 파레트 (11톤/만차)</option>
+                <option value="14">14 파레트</option>
+                <option value="12">12 파레트</option>
+                <option value="8">8 파레트 (5톤/소형)</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="unitPerPalletInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                파레트당 적재 (<span id="unitNameLabel">통</span>)
+              </label>
+              <input
+                id="unitPerPalletInput"
+                type="number"
+                min="1"
+                step="1"
+                class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <!-- PC 18.9L 전용 36통 / 48통 빠른 전환 -->
+          <div id="pcQuickCountBox" class="flex items-center justify-between rounded-xl bg-sky-50 dark:bg-sky-950/40 px-3 py-2 border border-sky-200/70 dark:border-sky-800/60">
+            <span class="text-xs font-semibold text-sky-900 dark:text-sky-200">PC 18.9L 파레트 적재 기준</span>
+            <div class="flex gap-1.5">
+              <button type="button" data-pc-count="36" class="pc-count-btn rounded-lg px-2.5 py-1 text-xs font-bold transition">36통</button>
+              <button type="button" data-pc-count="48" class="pc-count-btn rounded-lg px-2.5 py-1 text-xs font-bold transition">48통</button>
+            </div>
+          </div>
+
+          <!-- 운행 방식 (왕복 / 편도) -->
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-xs font-semibold text-slate-600 dark:text-slate-400">운행 방식</span>
+            <div class="grid grid-cols-2 gap-1.5 w-44">
+              <button type="button" data-trip="round" class="trip-btn rounded-xl border px-3 py-2 text-xs font-bold transition">
+                왕복 (×2)
+              </button>
+              <button type="button" data-trip="oneway" class="trip-btn rounded-xl border px-3 py-2 text-xs font-bold transition">
+                편도 (×1)
+              </button>
+            </div>
+          </div>
+
+          <!-- 시세/현장 보정 프리셋 & 직접 입력 -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="adjustmentInput" class="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                시세/현장 보정률 (%)
+              </label>
+              <div class="flex gap-1">
+                <button type="button" data-adj="0" class="adj-preset rounded-md px-2 py-0.5 text-[11px] font-bold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">기본 0%</button>
+                <button type="button" data-adj="5" class="adj-preset rounded-md px-2 py-0.5 text-[11px] font-bold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">+5%</button>
+                <button type="button" data-adj="12" class="adj-preset rounded-md px-2 py-0.5 text-[11px] font-bold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">+12%</button>
+                <button type="button" data-adj="22" class="adj-preset rounded-md px-2 py-0.5 text-[11px] font-bold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">+22%</button>
+              </div>
+            </div>
+            <input
+              id="adjustmentInput"
+              type="number"
+              step="1"
+              class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+
+          <!-- 경로 계산 실행 버튼 -->
+          <button
+            type="button"
+            id="btnCalculateRoute"
+            class="w-full rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] px-4 py-3 text-sm font-extrabold text-white shadow-md transition"
+          >
+            실제 도로 거리 및 물류비 계산하기
+          </button>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------------- -->
+      <!-- 우측 컬럼 (lg:col-span-7): 산출 결과 · 지도 · 파레트표 · 이력 -->
+      <!-- ------------------------------------------------------- -->
+      <section class="lg:col-span-7 space-y-5">
+
+        <!-- 핵심 물류비 산출 결과 카드 -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm border border-slate-200 dark:border-slate-800">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">예상 물류비 산출</span>
+              <div id="routeSummaryText" class="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                출발지 → 도착지 경로 대기 중
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="routeBadge" class="rounded-full bg-sky-50 dark:bg-sky-950/60 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                0.0 km · 왕복
+              </span>
+              <button
+                type="button"
+                id="btnSaveLogToSheet"
+                class="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition"
+              >
+                + 시트에 기록 저장
+              </button>
+            </div>
+          </div>
+
+          <!-- 3대 핵심 지표 -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4">
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-4 border border-slate-200/70 dark:border-slate-700/70">
+              <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">예상 총 물류비</div>
+              <div id="totalCostDisplay" class="mt-1 text-2xl font-extrabold text-sky-600 dark:text-sky-400">0원</div>
+              <div id="baseCostSub" class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">기본 0원</div>
+            </div>
+
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-4 border border-slate-200/70 dark:border-slate-700/70">
+              <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                1<span id="unitNameMetric">통</span>당 물류비
+              </div>
+              <div id="unitCostDisplay" class="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">0원</div>
+              <div id="totalUnitsSub" class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">총 적재 0통</div>
+            </div>
+
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-4 border border-slate-200/70 dark:border-slate-700/70">
+              <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">파레트당 평균 물류비</div>
+              <div id="perPalletCostDisplay" class="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">0원</div>
+              <div id="routeTimeSub" class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">예상 주행 0분</div>
+            </div>
+          </div>
+
+          <!-- 기록 저장용 메모 입력 -->
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input
+              id="logNoteInput"
+              type="text"
+              placeholder="시트 기록용 비고/메모 (예: 창원 거래처 긴급 배차, 파레트 상차 확인)"
+              class="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <!-- 인터랙티브 지도 카드 -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm border border-slate-200 dark:border-slate-800">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900 dark:text-white">실시간 도로 경로 지도</h2>
+            <span class="text-xs text-slate-500 dark:text-slate-400">
+              지도를 클릭하면 선택된 핀(<strong id="activePinModeText" class="text-rose-600 dark:text-rose-400">도착지</strong>)이 이동합니다.
+            </span>
+          </div>
+          <div class="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700">
+            <div id="map"></div>
+          </div>
+        </div>
+
+        <!-- 파레트별(18P / 14P / 12P / 8P) 단가 비교표 -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm border border-slate-200 dark:border-slate-800">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900 dark:text-white">파레트 규모별(18P / 14P / 12P / 8P) 단가 비교</h2>
+            <span class="text-xs text-slate-500 dark:text-slate-400">현재 거리·보정률 반영</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
+                  <th class="py-2.5 px-3 font-bold">파레트</th>
+                  <th class="py-2.5 px-3 font-bold">총 적재수량</th>
+                  <th class="py-2.5 px-3 font-bold">예상 물류비</th>
+                  <th class="py-2.5 px-3 font-bold text-right">단위당 단가</th>
+                </tr>
+              </thead>
+              <tbody id="palletComparisonBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 최근 계산 이력 카드 -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm border border-slate-200 dark:border-slate-800">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900 dark:text-white">최근 계산 이력 (시트 · 로컬 동기화)</h2>
+            <span id="logCountBadge" class="text-xs font-semibold text-slate-500 dark:text-slate-400">0건</span>
+          </div>
+          <div id="recentLogsList" class="space-y-2 max-h-64 overflow-y-auto custom-scrollbar pr-1">
+            <p class="text-xs text-slate-400 py-4 text-center">저장된 계산 이력이 없습니다.</p>
+          </div>
+        </div>
+
+      </section>
+    </main>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- 3. 인라인 카카오 주소검색 모달                            -->
+  <!-- ========================================================= -->
+  <div id="postcodeModal" class="fixed inset-0 z-[6000] hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-700">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+        <div>
+          <h3 id="postcodeModalTitle" class="text-sm font-extrabold text-slate-900 dark:text-white">도로명·지번 주소 검색</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">주소를 선택하면 행정구역 2중 좌표 매칭 및 경로가 자동 계산됩니다.</p>
+        </div>
+        <button
+          type="button"
+          id="btnClosePostcode"
+          class="rounded-lg px-2.5 py-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+        >
+          닫기 ✕
+        </button>
+      </div>
+      <div id="postcodeEmbedContainer" class="w-full h-[420px] bg-white"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- 4. 시트 / 보안 설정 모달                                  -->
+  <!-- ========================================================= -->
+  <div id="settingsModal" class="fixed inset-0 z-[6000] hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+        <h3 class="text-base font-extrabold text-slate-900 dark:text-white">구글 시트 연동 및 접근 보안 설정</h3>
+        <button
+          type="button"
+          id="btnCloseSettings"
+          class="rounded-lg px-2.5 py-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+        >
+          닫기 ✕
+        </button>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label for="cfgSheetUrl" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+            Google Apps Script 웹 앱 URL (/exec)
+          </label>
+          <input
+            id="cfgSheetUrl"
+            type="url"
+            class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label for="cfgSheetToken" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+            시트 인증 토큰 (Apps Script EXPECTED_TOKEN과 일치)
+          </label>
+          <input
+            id="cfgSheetToken"
+            type="text"
+            class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label for="cfgAccessCode" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+            화면 로그인 접근 코드 변경
+          </label>
+          <input
+            id="cfgAccessCode"
+            type="text"
+            class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-sky-500 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <div class="pt-2 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          id="btnCancelSettings"
+          class="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+        >
+          취소
+        </button>
+        <button
+          type="button"
+          id="btnSaveSettings"
+          class="rounded-xl bg-sky-600 hover:bg-sky-700 px-4 py-2 text-xs font-bold text-white shadow-sm"
+        >
+          저장 및 시트 동기화
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =======================================================
+      // 상수 및 기본 설정
+      // =======================================================
+      const DEFAULT_ACCESS_CODE = 'sparkle2026';
+      const DEFAULT_SHEET_URL = 'https://script.google.com/macros/s/AKfycbx6EMV5Pu9YcgEPqORYXeCKaqngZKu3bcCSqf3S4bsiQWWlztHlcejuEcPKVwzUM4Z8Jg/exec';
+
+      const STORAGE_KEYS = {
+        AUTH: 'sparkle_logistics_auth_v1',
+        ACCESS_CODE: 'sparkle_logistics_access_code_v1',
+        SHEET_CFG: 'sparkle_logistics_sheet_cfg_v1',
+        FAVORITES: 'sparkle_logistics_favorites_v1',
+        LOGS: 'sparkle_logistics_logs_v1'
+      };
+
+      // 5대 생산공장 마스터 데이터
+      const FACTORIES = [
+        {
+          id: 'factory_highm',
+          name: '하이엠',
+          address: '경상남도 창원시 의창구 동읍',
+          lat: 35.3012,
+          lng: 128.7245,
+          defaultItem: 'PC_18_9L',
+          defaultTrip: 'round',
+          defaultUnitPerPallet: 36
+        },
+        {
+          id: 'factory_jirisan',
+          name: '지리산',
+          address: '경상남도 산청군 시천면',
+          lat: 35.2578,
+          lng: 127.8041,
+          defaultItem: 'PC_18_9L',
+          defaultTrip: 'round',
+          defaultUnitPerPallet: 36
+        },
+        {
+          id: 'factory_samjung',
+          name: '삼정',
+          address: '경상남도 김해시 한림면',
+          lat: 35.2994,
+          lng: 128.8321,
+          defaultItem: 'PET_2L',
+          defaultTrip: 'oneway',
+          defaultUnitPerPallet: 80
+        },
+        {
+          id: 'factory_alps',
+          name: '알프스',
+          address: '울산광역시 울주군 상북면',
+          lat: 35.5632,
+          lng: 129.0674,
+          defaultItem: 'PET_500ML',
+          defaultTrip: 'oneway',
+          defaultUnitPerPallet: 112
+        },
+        {
+          id: 'factory_daejeong',
+          name: '대정',
+          address: '경상남도 함안군 칠원읍',
+          lat: 35.2915,
+          lng: 128.5318,
+          defaultItem: 'PET_2L',
+          defaultTrip: 'oneway',
+          defaultUnitPerPallet: 80
+        }
+      ];
+
+      // 주요 출발/물류 거점
+      const ORIGIN_HUBS = [
+        {
+          id: 'hub_changwon_center',
+          name: '창원물류센터',
+          address: '경상남도 창원시 의창구 팔용동',
+          lat: 35.2528,
+          lng: 128.6382,
+          defaultItem: 'PC_18_9L',
+          defaultTrip: 'round',
+          defaultUnitPerPallet: 36
+        },
+        {
+          id: 'hub_busan_office',
+          name: '부산사무실/센텀스카이',
+          address: '부산광역시 해운대구 우동',
+          lat: 35.1631,
+          lng: 129.1635,
+          defaultItem: 'PET_2L',
+          defaultTrip: 'oneway',
+          defaultUnitPerPallet: 80
+        },
+        {
+          id: 'hub_gimhae',
+          name: '김해거점',
+          address: '경상남도 김해시 장유동',
+          lat: 35.1952,
+          lng: 128.7634,
+          defaultItem: 'PET_2L',
+          defaultTrip: 'oneway',
+          defaultUnitPerPallet: 80
+        }
+      ];
+
+      // 기본 도착지/거래처 프리셋
+      const DEFAULT_DEST_PRESETS = [
+        { id: 'd_cw_jungang', name: '창원중앙', address: '경상남도 창원시 의창구 동정동', lat: 35.2584, lng: 128.6412 },
+        { id: 'd_cw_sungsan', name: '성산구', address: '경상남도 창원시 성산구 중앙동', lat: 35.2279, lng: 128.6811 },
+        { id: 'd_cw_masan', name: '마산회원구', address: '경상남도 창원시 마산회원구 양덕동', lat: 35.2365, lng: 128.5812 },
+        { id: 'd_gimhae_jangyu', name: '장유', address: '경상남도 김해시 장유동', lat: 35.1952, lng: 128.7634 },
+        { id: 'd_busan_centum', name: '센텀스카이', address: '부산광역시 해운대구 우동', lat: 35.1631, lng: 129.1635 },
+        { id: 'd_busan_west', name: '서부산센터', address: '부산광역시 강서구 대저동', lat: 35.2118, lng: 128.9574 }
+      ];
+
+      // 시군구·읍면동 2중 좌표 매칭용 행정구역 사전
+      const REGION_COORDS = {
+        '창원시 의창구': [35.2539, 128.6341],
+        '창원시 성산구': [35.2279, 128.6811],
+        '창원시 마산합포구': [35.1965, 128.5678],
+        '창원시 마산회원구': [35.2365, 128.5812],
+        '창원시 진해구': [35.1545, 128.6632],
+        '김해시': [35.2285, 128.8811],
+        '장유동': [35.1952, 128.7634],
+        '양산시': [35.3350, 129.0372],
+        '함안군': [35.2725, 128.4065],
+        '칠원읍': [35.2915, 128.5318],
+        '산청군': [35.4155, 127.8735],
+        '시천면': [35.2578, 127.8041],
+        '진주시': [35.1800, 128.1076],
+        '거제시': [34.8806, 128.6217],
+        '통영시': [34.8544, 128.4332],
+        '부산광역시 해운대구': [35.1631, 129.1635],
+        '부산광역시 부산진구': [35.1629, 129.0532],
+        '부산광역시 강서구': [35.2118, 128.9574],
+        '부산광역시 기장군': [35.2446, 129.2223],
+        '울산광역시 울주군': [35.5225, 129.2428],
+        '울산광역시 남구': [35.5437, 129.3292]
+      };
+
+      // 품목 규격 메타데이터
+      const ITEM_SPECS = {
+        PC_18_9L: {
+          key: 'PC_18_9L',
+          label: 'PC 18.9L',
+          unitName: '통',
+          defaultUnitPerPallet: 36,
+          baseFarePerPallet: 14500,
+          ratePerKm: 1350
+        },
+        PET_2L: {
+          key: 'PET_2L',
+          label: 'PET 2L',
+          unitName: '팩',
+          defaultUnitPerPallet: 80,
+          baseFarePerPallet: 13000,
+          ratePerKm: 1250
+        },
+        PET_500ML: {
+          key: 'PET_500ML',
+          label: 'PET 500ml',
+          unitName: '팩',
+          defaultUnitPerPallet: 112,
+          baseFarePerPallet: 12500,
+          ratePerKm: 1200
+        }
+      };
+
+      const PALLET_TIERS = [18, 14, 12, 8];
+
+      // =======================================================
+      // 스토리지 헬퍼
+      // =======================================================
+      function loadJson(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function saveJson(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (e) {
+          // 스토리지 용량 초과 등 예외 안전 처리
+        }
+      }
+
+      function getAccessCode() {
+        const stored = localStorage.getItem(STORAGE_KEYS.ACCESS_CODE);
+        return (stored && stored.trim()) ? stored.trim() : DEFAULT_ACCESS_CODE;
+      }
+
+      function setAccessCode(newCode) {
+        localStorage.setItem(STORAGE_KEYS.ACCESS_CODE, String(newCode || DEFAULT_ACCESS_CODE).trim());
+      }
+
+      function isAuthed() {
+        return localStorage.getItem(STORAGE_KEYS.AUTH) === 'true';
+      }
+
+      function setAuthed(flag) {
+        if (flag) {
+          localStorage.setItem(STORAGE_KEYS.AUTH, 'true');
+        } else {
+          localStorage.removeItem(STORAGE_KEYS.AUTH);
+        }
+      }
+
+      // =======================================================
+      // 앱 상태(State)
+      // =======================================================
+      const state = {
+        origin: {
+          name: FACTORIES[0].name,
+          address: FACTORIES[0].address,
+          lat: FACTORIES[0].lat,
+          lng: FACTORIES[0].lng
+        },
+        dest: {
+          name: DEFAULT_DEST_PRESETS[0].name,
+          address: DEFAULT_DEST_PRESETS[0].address,
+          lat: DEFAULT_DEST_PRESETS[0].lat,
+          lng: DEFAULT_DEST_PRESETS[0].lng
+        },
+        itemKey: 'PC_18_9L',
+        tripType: 'round', // 'round' | 'oneway'
+        pallets: 18,
+        unitPerPallet: 36,
+        adjustmentPct: 0,
+        distanceKm: 0,
+        durationMin: 0,
+        pinMode: 'dest', // 'origin' | 'dest'
+        postcodeTarget: 'dest', // 'origin' | 'dest'
+        customFavs: loadJson(STORAGE_KEYS.FAVORITES, []),
+        logs: loadJson(STORAGE_KEYS.LOGS, []),
+        sheetCfg: loadJson(STORAGE_KEYS.SHEET_CFG, {
+          url: DEFAULT_SHEET_URL,
+          token: DEFAULT_ACCESS_CODE
+        })
+      };
+
+      // 지도 및 레이어 참조
+      let map = null;
+      let originMarker = null;
+      let destMarker = null;
+      let routePolyline = null;
+      let toastTimer = null;
+
+      // =======================================================
+      // UI 유틸리티 (Toast 알림)
+      // =======================================================
+      function showToast(msg) {
+        const banner = document.getElementById('toastBanner');
+        const textEl = document.getElementById('toastText');
+        if (!banner || !textEl) return;
+        textEl.textContent = msg;
+        banner.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          banner.classList.add('hidden');
+        }, 3200);
+      }
+
+      function formatWon(num) {
+        const val = Math.round(Number(num) || 0);
+        return val.toLocaleString('ko-KR') + '원';
+      }
+
+      // =======================================================
+      // 인증 및 화면 잠금 제어
+      // =======================================================
+      function applyAuthVisibility() {
+        const gate = document.getElementById('loginGate');
+        const app = document.getElementById('mainApp');
+        const errMsg = document.getElementById('loginErrorMsg');
+        const codeInput = document.getElementById('accessCodeInput');
+
+        if (isAuthed()) {
+          gate.classList.add('hidden');
+          app.classList.remove('hidden');
+          if (errMsg) errMsg.classList.add('hidden');
+          initMapOnce();
+          calculateAndRenderRoute(true);
+          renderDestChips();
+          renderRecentLogs();
+          if (hasValidSheetUrl()) {
+            syncFromSheet(true);
+          } else {
+            updateSyncStatus(false, '로컬 저장 모드');
+          }
+        } else {
+          app.classList.add('hidden');
+          gate.classList.remove('hidden');
+          if (codeInput) {
+            codeInput.value = '';
+            setTimeout(() => codeInput.focus(), 50);
+          }
+        }
+      }
+
+      // =======================================================
+      // 구글 시트(Apps Script) 하이브리드 통신
+      // =======================================================
+      function getAuthTokenForSheet() {
+        const cfgToken = (state.sheetCfg.token || '').trim();
+        return cfgToken || getAccessCode();
+      }
+
+      function hasValidSheetUrl() {
+        const u = (state.sheetCfg.url || '').trim();
+        return u.startsWith('https://script.google.com/macros/s/') && u.includes('/exec');
+      }
+
+      function updateSyncStatus(synced, labelText) {
+        const dot = document.getElementById('syncDot');
+        const text = document.getElementById('syncStatusText');
+        if (dot) {
+          dot.className = synced
+            ? 'h-2 w-2 rounded-full bg-emerald-500'
+            : 'h-2 w-2 rounded-full bg-amber-500';
+        }
+        if (text && labelText) {
+          text.textContent = labelText;
+        }
+      }
+
+      async function callSheetApi(paramsOrPayload, method = 'GET') {
+        const url = (state.sheetCfg.url || '').trim();
+        if (!hasValidSheetUrl()) return null;
+        const token = getAuthTokenForSheet();
+
+        if (method === 'GET') {
+          const sep = url.includes('?') ? '&' : '?';
+          const query = new URLSearchParams({ ...(paramsOrPayload || {}), token }).toString();
+          const res = await fetch(`${url}${sep}${query}`, { method: 'GET', cache: 'no-store' });
+          return await res.json();
+        } else {
+          const body = JSON.stringify({ ...(paramsOrPayload || {}), token });
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body
+          });
+          return await res.json();
+        }
+      }
+
+      async function syncFromSheet(silent = false) {
+        if (!hasValidSheetUrl()) {
+          updateSyncStatus(false, '로컬 저장 모드');
+          return;
+        }
+        updateSyncStatus(false, '동기화 중...');
+        try {
+          const data = await callSheetApi({ action: 'sync' }, 'GET');
+          if (!data) return;
+
+          if (data.status === 'unauthorized') {
+            updateSyncStatus(false, '토큰 불일치');
+            if (!silent) showToast('시트 인증 토큰이 일치하지 않습니다.');
+            return;
+          }
+
+          if (data.status === 'ok') {
+            if (Array.isArray(data.favorites)) {
+              state.customFavs = data.favorites
+                .filter(f => f && f.name && !Number.isNaN(Number(f.lat)) && !Number.isNaN(Number(f.lng)))
+                .map((f, idx) => ({
+                  id: String(f.id || `SHEET_${idx}`),
+                  name: String(f.name),
+                  address: String(f.address || ''),
+                  lat: Number(f.lat),
+                  lng: Number(f.lng),
+                  fromSheet: true
+                }));
+              saveJson(STORAGE_KEYS.FAVORITES, state.customFavs);
+              renderDestChips();
+            }
+
+            if (Array.isArray(data.logs)) {
+              state.logs = data.logs;
+              saveJson(STORAGE_KEYS.LOGS, state.logs);
+              renderRecentLogs();
+            }
+
+            updateSyncStatus(true, '시트 동기화 완료');
+            if (!silent) showToast('구글 시트와 동기화되었습니다.');
+          } else {
+            updateSyncStatus(false, '시트 응답 확인 필요');
+            if (!silent) showToast('시트 응답을 확인해 주세요.');
+          }
+        } catch (err) {
+          updateSyncStatus(false, '로컬/대기 모드');
+          if (!silent) showToast('구글 시트 연결 중 오류가 발생했습니다.');
+        }
+      }
+
+      // =======================================================
+      // 물류비 계산 엔진
+      // =======================================================
+      function computeCostForPalletCount(palletCount, distanceKm, itemKey, tripType, adjustmentPct) {
+        const spec = ITEM_SPECS[itemKey] || ITEM_SPECS.PC_18_9L;
+        const unitPerPallet = Math.max(1, Number(state.unitPerPallet) || spec.defaultUnitPerPallet);
+        const pallets = Math.max(1, Number(palletCount) || 1);
+        const dist = Math.max(0, Number(distanceKm) || 0);
+        const tripMultiplier = tripType === 'oneway' ? 1 : 2;
+        const adjMultiplier = 1 + (Number(adjustmentPct) || 0) / 100;
+
+        // 거리 기반 + 파레트 적재 기반 산출식
+        const rawBaseCost = (spec.baseFarePerPallet * pallets) + (dist * tripMultiplier * spec.ratePerKm);
+        const totalCost = Math.round(rawBaseCost * adjMultiplier);
+        const totalUnits = pallets * unitPerPallet;
+        const unitCost = totalUnits > 0 ? Math.round(totalCost / totalUnits) : 0;
+        const perPalletCost = pallets > 0 ? Math.round(totalCost / pallets) : 0;
+
+        return {
+          baseCost: Math.round(rawBaseCost),
+          totalCost,
+          totalUnits,
+          unitCost,
+          perPalletCost,
+          unitPerPallet
+        };
+      }
+
+      function renderCostSummary() {
+        const spec = ITEM_SPECS[state.itemKey] || ITEM_SPECS.PC_18_9L;
+        const calc = computeCostForPalletCount(
+          state.pallets,
+          state.distanceKm,
+          state.itemKey,
+          state.tripType,
+          state.adjustmentPct
+        );
+
+        document.getElementById('unitNameLabel').textContent = spec.unitName;
+        document.getElementById('unitNameMetric').textContent = spec.unitName;
+        document.getElementById('totalCostDisplay').textContent = formatWon(calc.totalCost);
+        document.getElementById('baseCostSub').textContent = `기본 ${formatWon(calc.baseCost)} (${state.adjustmentPct >= 0 ? '+' : ''}${state.adjustmentPct}%)`;
+        document.getElementById('unitCostDisplay').textContent = formatWon(calc.unitCost);
+        document.getElementById('totalUnitsSub').textContent = `총 적재 ${calc.totalUnits.toLocaleString('ko-KR')}${spec.unitName}`;
+        document.getElementById('perPalletCostDisplay').textContent = formatWon(calc.perPalletCost);
+
+        const tripLabel = state.tripType === 'oneway' ? '편도' : '왕복';
+        document.getElementById('routeBadge').textContent = `${state.distanceKm.toFixed(1)} km · ${tripLabel}`;
+        document.getElementById('routeTimeSub').textContent = `예상 주행 약 ${Math.max(1, Math.round(state.durationMin))}분`;
+        document.getElementById('routeSummaryText').textContent =
+          `${state.origin.name} → ${state.dest.name} (${spec.label} · ${state.pallets}P)`;
+
+        renderPalletComparisonTable(spec);
+      }
+
+      function renderPalletComparisonTable(spec) {
+        const tbody = document.getElementById('palletComparisonBody');
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        PALLET_TIERS.forEach(pCount => {
+          const rowCalc = computeCostForPalletCount(
+            pCount,
+            state.distanceKm,
+            state.itemKey,
+            state.tripType,
+            state.adjustmentPct
+          );
+          const isSelected = Number(state.pallets) === pCount;
+          const tr = document.createElement('tr');
+          tr.className = isSelected
+            ? 'bg-sky-50/80 dark:bg-sky-950/40 font-bold text-sky-950 dark:text-sky-100'
+            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40';
+
+          tr.innerHTML = `
+            <td class="py-2.5 px-3">${pCount}P ${isSelected ? '<span class="ml-1 text-[10px] rounded bg-sky-600 text-white px-1.5 py-0.5">선택</span>' : ''}</td>
+            <td class="py-2.5 px-3">${rowCalc.totalUnits.toLocaleString('ko-KR')}${spec.unitName}</td>
+            <td class="py-2.5 px-3">${formatWon(rowCalc.totalCost)}</td>
+            <td class="py-2.5 px-3 text-right">${formatWon(rowCalc.unitCost)}/${spec.unitName}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      }
+
+      // =======================================================
+      // 지도 및 OSRM 실제 도로 경로 계산
+      // =======================================================
+      function initMapOnce() {
+        if (map) {
+          setTimeout(() => map.invalidateSize(), 100);
+          return;
+        }
+        try {
+          map = L.map('map').setView([state.origin.lat, state.origin.lng], 10);
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors',
+            maxZoom: 19
+          }).addTo(map);
+
+          originMarker = L.marker([state.origin.lat, state.origin.lng], { draggable: true })
+            .addTo(map)
+            .bindPopup(`출발: ${state.origin.name}`);
+
+          destMarker = L.marker([state.dest.lat, state.dest.lng], { draggable: true })
+            .addTo(map)
+            .bindPopup(`도착: ${state.dest.name}`);
+
+          originMarker.on('dragend', () => {
+            const pos = originMarker.getLatLng();
+            state.origin.lat = pos.lat;
+            state.origin.lng = pos.lng;
+            state.origin.name = `출발핀 (${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)})`;
+            document.getElementById('originInput').value = state.origin.name;
+            updateCoordLabels();
+            calculateAndRenderRoute();
+          });
+
+          destMarker.on('dragend', () => {
+            const pos = destMarker.getLatLng();
+            state.dest.lat = pos.lat;
+            state.dest.lng = pos.lng;
+            state.dest.name = `도착핀 (${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)})`;
+            document.getElementById('destInput').value = state.dest.name;
+            updateCoordLabels();
+            calculateAndRenderRoute();
+          });
+
+          map.on('click', (e) => {
+            const { lat, lng } = e.latlng;
+            if (state.pinMode === 'origin') {
+              state.origin.lat = lat;
+              state.origin.lng = lng;
+              state.origin.name = `출발핀 (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+              document.getElementById('originInput').value = state.origin.name;
+            } else {
+              state.dest.lat = lat;
+              state.dest.lng = lng;
+              state.dest.name = `도착핀 (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+              document.getElementById('destInput').value = state.dest.name;
+            }
+            updateCoordLabels();
+            calculateAndRenderRoute();
+          });
+        } catch (err) {
+          showToast('지도 초기화 중 오류가 발생했습니다.');
+        }
+      }
+
+      function updateCoordLabels() {
+        document.getElementById('originCoordLabel').textContent =
+          `좌표: ${state.origin.lat.toFixed(5)}, ${state.origin.lng.toFixed(5)} · ${state.origin.address || ''}`;
+        document.getElementById('destCoordLabel').textContent =
+          `좌표: ${state.dest.lat.toFixed(5)}, ${state.dest.lng.toFixed(5)} · ${state.dest.address || ''}`;
+      }
+
+      function haversineKm(lat1, lng1, lat2, lng2) {
+        const R = 6371;
+        const toRad = d => (d * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      async function calculateAndRenderRoute(silent = false) {
+        updateCoordLabels();
+
+        if (map && originMarker && destMarker) {
+          originMarker.setLatLng([state.origin.lat, state.origin.lng]).setPopupContent(`출발: ${state.origin.name}`);
+          destMarker.setLatLng([state.dest.lat, state.dest.lng]).setPopupContent(`도착: ${state.dest.name}`);
+        }
+
+        const straightKm = haversineKm(state.origin.lat, state.origin.lng, state.dest.lat, state.dest.lng);
+        let roadKm = Number((straightKm * 1.25).toFixed(1));
+        let durationMin = Math.max(5, Math.round(roadKm * 1.2));
+
+        try {
+          const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${state.origin.lng},${state.origin.lat};${state.dest.lng},${state.dest.lat}?overview=full&geometries=geojson`;
+          const resp = await fetch(osrmUrl);
+          if (resp.ok) {
+            const json = await resp.json();
+            if (json.code === 'Ok' && json.routes && json.routes[0]) {
+              roadKm = Number((json.routes[0].distance / 1000).toFixed(1));
+              durationMin = Math.max(1, Math.round(json.routes[0].duration / 60));
+
+              if (map) {
+                if (routePolyline) {
+                  map.removeLayer(routePolyline);
+                }
+                const coords = json.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+                routePolyline = L.polyline(coords, { color: '#0284c7', weight: 5, opacity: 0.85 }).addTo(map);
+                map.fitBounds(routePolyline.getBounds(), { padding: [30, 30] });
+              }
+            }
+          }
+        } catch (err) {
+          // OSRM 일시 장애 시 직선거리 보정치로 폴백
+          if (map && originMarker && destMarker) {
+            const group = L.featureGroup([originMarker, destMarker]);
+            map.fitBounds(group.getBounds(), { padding: [35, 35] });
+          }
+        }
+
+        state.distanceKm = roadKm;
+        state.durationMin = durationMin;
+        renderCostSummary();
+        if (!silent) {
+          showToast(`실제 도로 ${roadKm.toFixed(1)}km 기준으로 물류비를 계산했습니다.`);
+        }
+      }
+
+      // =======================================================
+      // 인라인 카카오 주소검색 + 시군구·읍면동 2중 좌표 매칭
+      // =======================================================
+      function matchRegionFallback(sigungu, bname) {
+        const cleanSigungu = (sigungu || '').trim();
+        const cleanBname = (bname || '').trim();
+
+        if (cleanBname && REGION_COORDS[cleanBname]) {
+          return REGION_COORDS[cleanBname];
+        }
+        if (cleanSigungu && REGION_COORDS[cleanSigungu]) {
+          return REGION_COORDS[cleanSigungu];
+        }
+        // 부분 일치 탐색
+        for (const key of Object.keys(REGION_COORDS)) {
+          if (cleanSigungu.includes(key) || key.includes(cleanSigungu)) {
+            return REGION_COORDS[key];
+          }
+        }
+        // 기본 창원 중심 좌표
+        return [35.2279, 128.6811];
+      }
+
+      async function geocodeKoreanAddress(fullAddress, sigungu, bname) {
+        const [fbLat, fbLng] = matchRegionFallback(sigungu, bname);
+        try {
+          const query = encodeURIComponent(fullAddress);
+          const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=kr&limit=1&q=${query}`;
+          const res = await fetch(url, { headers: { 'Accept-Language': 'ko' } });
+          if (res.ok) {
+            const list = await res.json();
+            if (Array.isArray(list) && list.length > 0) {
+              return {
+                lat: Number(list[0].lat),
+                lng: Number(list[0].lon)
+              };
+            }
+          }
+        } catch (err) {
+          // 지오코딩 실패 시 2중 행정구역 매칭 좌표 사용
+        }
+        return { lat: fbLat, lng: fbLng };
+      }
+
+      function openPostcodeModal(target) {
+        state.postcodeTarget = target === 'origin' ? 'origin' : 'dest';
+        const modal = document.getElementById('postcodeModal');
+        const container = document.getElementById('postcodeEmbedContainer');
+        const titleEl = document.getElementById('postcodeModalTitle');
+
+        titleEl.textContent = state.postcodeTarget === 'origin'
+          ? '출발지 도로명·지번 주소 검색'
+          : '도착지 도로명·지번 주소 검색';
+
+        container.innerHTML = '';
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        if (!window.daum || !window.daum.Postcode) {
+          container.innerHTML = '<div class="p-6 text-center text-sm text-rose-600">카카오 주소검색 스크립트를 불러오지 못했습니다.</div>';
+          return;
+        }
+
+        new window.daum.Postcode({
+          width: '100%',
+          height: '100%',
+          oncomplete: async function (data) {
+            const addr = data.roadAddress || data.jibunAddress || data.address || '';
+            const labelName = data.buildingName ? `${data.buildingName} (${data.bname || addr})` : (data.bname || addr);
+            const coords = await geocodeKoreanAddress(addr, data.sigungu, data.bname);
+
+            if (state.postcodeTarget === 'origin') {
+              state.origin = {
+                name: labelName,
+                address: addr,
+                lat: coords.lat,
+                lng: coords.lng
+              };
+              document.getElementById('originInput').value = labelName;
+            } else {
+              state.dest = {
+                name: labelName,
+                address: addr,
+                lat: coords.lat,
+                lng: coords.lng
+              };
+              document.getElementById('destInput').value = labelName;
+            }
+
+            closePostcodeModal();
+            calculateAndRenderRoute();
+          }
+        }).embed(container);
+      }
+
+      function closePostcodeModal() {
+        const modal = document.getElementById('postcodeModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      // =======================================================
+      // 칩 렌더링 (5대 공장, 거점, 즐겨찾기) 및 이력 렌더링
+      // =======================================================
+      function selectOriginPreset(preset) {
+        state.origin = {
+          name: preset.name,
+          address: preset.address || '',
+          lat: Number(preset.lat),
+          lng: Number(preset.lng)
+        };
+        document.getElementById('originInput').value = preset.name;
+
+        if (preset.defaultItem && ITEM_SPECS[preset.defaultItem]) {
+          state.itemKey = preset.defaultItem;
+          state.unitPerPallet = preset.defaultUnitPerPallet || ITEM_SPECS[preset.defaultItem].defaultUnitPerPallet;
+        }
+        if (preset.defaultTrip) {
+          state.tripType = preset.defaultTrip;
+        }
+        syncControlButtons();
+        calculateAndRenderRoute();
+      }
+
+      function renderOriginChips() {
+        const factoryContainer = document.getElementById('factoryChips');
+        const hubContainer = document.getElementById('originHubChips');
+        if (!factoryContainer || !hubContainer) return;
+
+        factoryContainer.innerHTML = '';
+        FACTORIES.forEach(f => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/80 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/60 px-2.5 py-2 text-xs font-extrabold text-sky-900 dark:text-sky-200 transition';
+          btn.textContent = f.name;
+          btn.addEventListener('click', () => selectOriginPreset(f));
+          factoryContainer.appendChild(btn);
+        });
+
+        hubContainer.innerHTML = '';
+        ORIGIN_HUBS.forEach(h => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition';
+          btn.textContent = h.name;
+          btn.addEventListener('click', () => selectOriginPreset(h));
+          hubContainer.appendChild(btn);
+        });
+      }
+
+      function renderDestChips() {
+        const container = document.getElementById('destChips');
+        if (!container) return;
+        container.innerHTML = '';
+
+        const merged = [...state.customFavs, ...DEFAULT_DEST_PRESETS];
+        merged.forEach(d => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const isFav = Boolean(d.fromSheet || state.customFavs.some(cf => cf.name === d.name));
+          btn.className = isFav
+            ? 'rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 px-2.5 py-1.5 text-xs font-bold text-amber-900 dark:text-amber-200 transition'
+            : 'rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition';
+          btn.textContent = isFav ? `★ ${d.name}` : d.name;
+          btn.addEventListener('click', () => {
+            state.dest = {
+              name: d.name,
+              address: d.address || '',
+              lat: Number(d.lat),
+              lng: Number(d.lng)
+            };
+            document.getElementById('destInput').value = d.name;
+            calculateAndRenderRoute();
+          });
+          container.appendChild(btn);
+        });
+      }
+
+      async function handleSaveFavorite() {
+        const name = (document.getElementById('destInput').value || state.dest.name || '').trim();
+        if (!name) {
+          showToast('저장할 도착지 이름을 입력해 주세요.');
+          return;
+        }
+        const newFav = {
+          id: 'FAV_' + Date.now(),
+          name,
+          address: state.dest.address || name,
+          lat: Number(state.dest.lat),
+          lng: Number(state.dest.lng),
+          fromSheet: hasValidSheetUrl()
+        };
+
+        state.customFavs = [newFav, ...state.customFavs.filter(x => x.name !== name)];
+        saveJson(STORAGE_KEYS.FAVORITES, state.customFavs);
+        renderDestChips();
+
+        if (hasValidSheetUrl()) {
+          try {
+            const resp = await callSheetApi({
+              action: 'addFavorite',
+              data: {
+                type: 'dest',
+                name: newFav.name,
+                address: newFav.address,
+                lat: newFav.lat,
+                lng: newFav.lng,
+                defaultItem: state.itemKey
+              }
+            }, 'POST');
+            if (resp && resp.status === 'ok') {
+              showToast('즐겨찾기가 구글 시트에 저장되었습니다.');
+              return;
+            }
+          } catch (e) {
+            // 로컬 저장 유지
+          }
+        }
+        showToast('즐겨찾기에 저장되었습니다.');
+      }
+
+      async function handleSaveLogToSheet() {
+        const spec = ITEM_SPECS[state.itemKey] || ITEM_SPECS.PC_18_9L;
+        const calc = computeCostForPalletCount(
+          state.pallets,
+          state.distanceKm,
+          state.itemKey,
+          state.tripType,
+          state.adjustmentPct
+        );
+        const note = (document.getElementById('logNoteInput').value || '').trim();
+        const nowStr = new Date().toLocaleString('ko-KR');
+
+        const logEntry = {
+          timestamp: nowStr,
+          origin: state.origin.name,
+          dest: state.dest.name,
+          distance: Number(state.distanceKm.toFixed(1)),
+          item: spec.label,
+          tripType: state.tripType === 'oneway' ? '편도' : '왕복',
+          pallets: Number(state.pallets),
+          unitPerPallet: Number(calc.unitPerPallet),
+          totalUnits: Number(calc.totalUnits),
+          totalCost: Number(calc.totalCost),
+          unitCost: Number(calc.unitCost),
+          note
+        };
+
+        state.logs.unshift(logEntry);
+        state.logs = state.logs.slice(0, 50);
+        saveJson(STORAGE_KEYS.LOGS, state.logs);
+        renderRecentLogs();
+
+        if (hasValidSheetUrl()) {
+          try {
+            const resp = await callSheetApi({ action: 'saveLog', data: logEntry }, 'POST');
+            if (resp && resp.status === 'unauthorized') {
+              showToast('로컬 저장됨 (시트 토큰 확인 필요)');
+              return;
+            }
+            if (resp && resp.status === 'ok') {
+              document.getElementById('logNoteInput').value = '';
+              showToast('구글 시트에 계산 기록이 저장되었습니다.');
+              return;
+            }
+          } catch (err) {
+            showToast('로컬 저장됨 (시트 전송 실패)');
+            return;
+          }
+        }
+        showToast('로컬 이력에 저장되었습니다.');
+      }
+
+      function renderRecentLogs() {
+        const listEl = document.getElementById('recentLogsList');
+        const badgeEl = document.getElementById('logCountBadge');
+        if (!listEl || !badgeEl) return;
+
+        badgeEl.textContent = `${state.logs.length}건`;
+        if (!state.logs.length) {
+          listEl.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">저장된 계산 이력이 없습니다.</p>';
+          return;
+        }
+
+        listEl.innerHTML = '';
+        state.logs.slice(0, 20).forEach(item => {
+          const div = document.createElement('div');
+          div.className = 'rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs';
+          div.innerHTML = `
+            <div>
+              <div class="font-bold text-slate-900 dark:text-white">${item.origin || ''} → ${item.dest || ''}</div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400">
+                ${item.item || ''} · ${item.pallets || ''}P (${item.tripType || ''}, ${item.distance || 0}km)
+                ${item.note ? ` · <span class="text-sky-600 dark:text-sky-400">${item.note}</span>` : ''}
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="font-extrabold text-sky-600 dark:text-sky-400">${formatWon(item.totalCost)}</div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400">단위당 ${formatWon(item.unitCost)}</div>
+            </div>
+          `;
+          listEl.appendChild(div);
+        });
+      }
+
+      // =======================================================
+      // 컨트롤 버튼 동기화
+      // =======================================================
+      function syncControlButtons() {
+        document.querySelectorAll('.item-btn').forEach(btn => {
+          const active = btn.dataset.item === state.itemKey;
+          btn.className = active
+            ? 'item-btn rounded-xl border border-sky-600 bg-sky-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition'
+            : 'item-btn rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 transition';
+        });
+
+        document.querySelectorAll('.trip-btn').forEach(btn => {
+          const active = btn.dataset.trip === state.tripType;
+          btn.className = active
+            ? 'trip-btn rounded-xl border border-sky-600 bg-sky-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition'
+            : 'trip-btn rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition';
+        });
+
+        const pcBox = document.getElementById('pcQuickCountBox');
+        if (pcBox) {
+          pcBox.classList.toggle('hidden', state.itemKey !== 'PC_18_9L');
+        }
+        document.querySelectorAll('.pc-count-btn').forEach(btn => {
+          const val = Number(btn.dataset.pcCount);
+          const active = Number(state.unitPerPallet) === val;
+          btn.className = active
+            ? 'pc-count-btn rounded-lg bg-sky-600 text-white px-2.5 py-1 text-xs font-bold transition'
+            : 'pc-count-btn rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-sky-200 dark:border-sky-800 px-2.5 py-1 text-xs font-bold transition';
+        });
+
+        document.getElementById('palletSelect').value = String(state.pallets);
+        document.getElementById('unitPerPalletInput').value = String(state.unitPerPallet);
+        document.getElementById('adjustmentInput').value = String(state.adjustmentPct);
+
+        const pinLabel = document.getElementById('activePinModeText');
+        if (pinLabel) {
+          pinLabel.textContent = state.pinMode === 'origin' ? '출발지' : '도착지';
+          pinLabel.className = state.pinMode === 'origin'
+            ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+            : 'text-rose-600 dark:text-rose-400 font-bold';
+        }
+      }
+
+      // =======================================================
+      // 이벤트 바인딩
+      // =======================================================
+      function bindEvents() {
+        // 로그인 폼
+        document.getElementById('loginForm').addEventListener('submit', e => {
+          e.preventDefault();
+          const inputVal = (document.getElementById('accessCodeInput').value || '').trim();
+          if (inputVal === getAccessCode()) {
+            setAuthed(true);
+            applyAuthVisibility();
+            showToast('로그인되었습니다.');
+          } else {
+            document.getElementById('loginErrorMsg').classList.remove('hidden');
+          }
+        });
+
+        // 잠금 버튼
+        document.getElementById('btnLockApp').addEventListener('click', () => {
+          setAuthed(false);
+          applyAuthVisibility();
+        });
+
+        // 수동 시트 동기화
+        document.getElementById('btnSyncNow').addEventListener('click', () => {
+          syncFromSheet(false);
+        });
+
+        // 설정 모달 열기/닫기/저장
+        const settingsModal = document.getElementById('settingsModal');
+        const openSettings = () => {
+          document.getElementById('cfgSheetUrl').value = state.sheetCfg.url || DEFAULT_SHEET_URL;
+          document.getElementById('cfgSheetToken').value = state.sheetCfg.token || getAccessCode();
+          document.getElementById('cfgAccessCode').value = getAccessCode();
+          settingsModal.classList.remove('hidden');
+          settingsModal.classList.add('flex');
+        };
+        const closeSettings = () => {
+          settingsModal.classList.add('hidden');
+          settingsModal.classList.remove('flex');
+        };
+
+        document.getElementById('btnOpenSettings').addEventListener('click', openSettings);
+        document.getElementById('btnCloseSettings').addEventListener('click', closeSettings);
+        document.getElementById('btnCancelSettings').addEventListener('click', closeSettings);
+
+        document.getElementById('btnSaveSettings').addEventListener('click', () => {
+          const nextUrl = (document.getElementById('cfgSheetUrl').value || '').trim();
+          const nextToken = (document.getElementById('cfgSheetToken').value || '').trim() || DEFAULT_ACCESS_CODE;
+          const nextAccessCode = (document.getElementById('cfgAccessCode').value || '').trim() || DEFAULT_ACCESS_CODE;
+
+          state.sheetCfg = { url: nextUrl, token: nextToken };
+          saveJson(STORAGE_KEYS.SHEET_CFG, state.sheetCfg);
+          setAccessCode(nextAccessCode);
+
+          closeSettings();
+          showToast('시트 및 보안 설정이 저장되었습니다.');
+          syncFromSheet(false);
+        });
+
+        // 핀 모드 전환
+        document.getElementById('btnPinOrigin').addEventListener('click', () => {
+          state.pinMode = 'origin';
+          syncControlButtons();
+          showToast('지도 클릭 대상이 [출발지]로 변경되었습니다.');
+        });
+        document.getElementById('btnPinDest').addEventListener('click', () => {
+          state.pinMode = 'dest';
+          syncControlButtons();
+          showToast('지도 클릭 대상이 [도착지]로 변경되었습니다.');
+        });
+
+        // 카카오 주소검색 모달
+        document.getElementById('btnPostcodeOrigin').addEventListener('click', () => openPostcodeModal('origin'));
+        document.getElementById('btnPostcodeDest').addEventListener('click', () => openPostcodeModal('dest'));
+        document.getElementById('btnClosePostcode').addEventListener('click', closePostcodeModal);
+
+        // 입력칸 직접 수정 시 상태 반영
+        document.getElementById('originInput').addEventListener('change', e => {
+          state.origin.name = e.target.value.trim() || state.origin.name;
+          renderCostSummary();
+        });
+        document.getElementById('destInput').addEventListener('change', e => {
+          state.dest.name = e.target.value.trim() || state.dest.name;
+          renderCostSummary();
+        });
+
+        // 품목 버튼
+        document.querySelectorAll('.item-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const key = btn.dataset.item;
+            if (!ITEM_SPECS[key]) return;
+            state.itemKey = key;
+            state.unitPerPallet = ITEM_SPECS[key].defaultUnitPerPallet;
+            syncControlButtons();
+            renderCostSummary();
+          });
+        });
+
+        // PC 36/48통 퀵 버튼
+        document.querySelectorAll('.pc-count-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.unitPerPallet = Number(btn.dataset.pcCount) || 36;
+            syncControlButtons();
+            renderCostSummary();
+          });
+        });
+
+        // 파레트 & 단위적재수량 & 보정률 변경
+        document.getElementById('palletSelect').addEventListener('change', e => {
+          state.pallets = Number(e.target.value) || 18;
+          renderCostSummary();
+        });
+        document.getElementById('unitPerPalletInput').addEventListener('input', e => {
+          state.unitPerPallet = Math.max(1, Number(e.target.value) || 1);
+          renderCostSummary();
+        });
+        document.getElementById('adjustmentInput').addEventListener('input', e => {
+          state.adjustmentPct = Number(e.target.value) || 0;
+          renderCostSummary();
+        });
+
+        // 시세 보정 프리셋
+        document.querySelectorAll('.adj-preset').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.adjustmentPct = Number(btn.dataset.adj) || 0;
+            syncControlButtons();
+            renderCostSummary();
+          });
+        });
+
+        // 왕복 / 편도 토글
+        document.querySelectorAll('.trip-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.tripType = btn.dataset.trip === 'oneway' ? 'oneway' : 'round';
+            syncControlButtons();
+            renderCostSummary();
+          });
+        });
+
+        // 경로 계산 실행
+        document.getElementById('btnCalculateRoute').addEventListener('click', () => {
+          calculateAndRenderRoute(false);
+        });
+
+        // 즐겨찾기 저장 & 시트 이력 저장
+        document.getElementById('btnSaveFavorite').addEventListener('click', handleSaveFavorite);
+        document.getElementById('btnSaveLogToSheet').addEventListener('click', handleSaveLogToSheet);
+      }
+
+      // =======================================================
+      // 초기 부팅
+      // =======================================================
+      window.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('originInput').value = state.origin.name;
+        document.getElementById('destInput').value = state.dest.name;
+        renderOriginChips();
+        renderDestChips();
+        syncControlButtons();
+        renderCostSummary();
+        renderRecentLogs();
+        bindEvents();
+        applyAuthVisibility();
+      });
+    })();
+  </script>
+</body>
+</html>
