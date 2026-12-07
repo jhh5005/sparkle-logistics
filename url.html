@@ -1,0 +1,167 @@
+// ... existing code ...
+        {
+          id: 'busan_office',
+          name: '부산사무실/센텀스카이',
+          address: '부산광역시 해운대구 우동',
+          lat: 35.1631,
+          lng: 129.1635
+        },
+        {
+          id: 'busan_east',
+          name: '동부산센터',
+          address: '부산광역시 기장군 정관읍',
+          lat: 35.3245,
+          lng: 129.1812
+        },
+        {
+          id: 'busan_west',
+          name: '서부산센터',
+          address: '부산광역시 강서구 대저동',
+          lat: 35.2118,
+          lng: 128.9574
+        },
+        {
+          id: 'cw_sungsan',
+          name: '성산구',
+          address: '창원시 성산구 중앙동',
+          lat: 35.2279,
+          lng: 128.6811
+        },
+        {
+          id: 'cw_masan',
+          name: '마산회원구',
+          address: '창원시 마산회원구 양덕동',
+          lat: 35.2365,
+          lng: 128.5812
+        },
+        {
+          id: 'gimhae_jangyu',
+          name: '장유',
+          address: '김해시 장유동',
+          lat: 35.1952,
+          lng: 128.7634
+        },
+        {
+          id: 'cw_jungang',
+          name: '창원중앙',
+          address: '창원시 의창구 동정동',
+          lat: 35.2584,
+          lng: 128.6412
+        }
+      ];
+
+      // 시군구·읍면동 2중 좌표 매칭용 행정구역 좌표 사전
+// ... existing code ...
+        sheetCfg: loadJson(STORAGE_KEYS.SHEET_CFG, {
+          url: 'https://script.google.com/macros/s/AKfycbx6EMV5Pu9YcgEPqORYXeCKaqngZKu3bcCSqf3S4bsiQWWlztHlcejuEcPKVwzUM4Z8Jg/exec',
+          token: DEFAULT_ACCESS_CODE
+        }),
+        pinMode: 'dest',
+        postcodeTarget: 'dest'
+      };
+// ... existing code ...
+      function getAuthTokenForSheet() {
+        const configuredToken = (state.sheetCfg.token || '').trim();
+        return configuredToken || getAccessCode();
+      }
+
+      function hasValidSheetUrl() {
+        const u = (state.sheetCfg.url || '').trim();
+        return u.startsWith('https://script.google.com/macros/s/') && u.includes('/exec');
+      }
+
+      function updateSyncStatus(synced, customText) {
+// ... existing code ...
+      async function callSheetApi(paramsOrPayload, method = 'GET') {
+        const url = (state.sheetCfg.url || '').trim();
+        if (!hasValidSheetUrl()) return null;
+
+        const token = getAuthTokenForSheet();
+        if (method === 'GET') {
+          const sep = url.includes('?') ? '&' : '?';
+          const query = new URLSearchParams({ ...(paramsOrPayload || {}), token }).toString();
+          const res = await fetch(`${url}${sep}${query}`, { method: 'GET', cache: 'no-store' });
+          return await res.json();
+        } else {
+          const body = JSON.stringify({ ...(paramsOrPayload || {}), token });
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body
+          });
+          return await res.json();
+        }
+      }
+
+      async function syncFromSheet(silent = false) {
+        if (!hasValidSheetUrl()) {
+          updateSyncStatus(false, '로컬 저장 모드');
+          return;
+        }
+        try {
+          const data = await callSheetApi({ action: 'sync' }, 'GET');
+          if (!data) return;
+          if (data.status === 'unauthorized') {
+            updateSyncStatus(false, '토큰 불일치 확인 필요');
+            if (!silent) showToast('시트 인증 토큰이 일치하지 않습니다.');
+            return;
+          }
+          if (data.status === 'ok') {
+            if (Array.isArray(data.favorites)) {
+              state.customFavs = data.favorites.map((f, idx) => ({
+                id: f.id || `SHEET_${idx}`,
+                name: f.name,
+                address: f.address || '',
+                lat: Number(f.lat),
+                lng: Number(f.lng),
+                fromSheet: true
+              }));
+              saveJson(STORAGE_KEYS.FAVORITES, state.customFavs);
+              renderDestChips();
+            }
+            if (Array.isArray(data.logs)) {
+              state.logs = data.logs;
+              saveJson(STORAGE_KEYS.LOGS, state.logs);
+              renderRecentLogs();
+            }
+            updateSyncStatus(true, '시트 동기화 완료');
+            if (!silent) showToast('구글 시트와 동기화되었습니다.');
+          }
+        } catch (err) {
+          updateSyncStatus(false, '시트 연결 대기');
+          if (!silent) showToast('시트 응답을 확인해 주세요.');
+        }
+      }
+// ... existing code ...
+        state.logs.unshift(logEntry);
+        state.logs = state.logs.slice(0, 50);
+        saveJson(STORAGE_KEYS.LOGS, state.logs);
+        renderRecentLogs();
+
+        if (hasValidSheetUrl()) {
+          try {
+            const resp = await callSheetApi({ action: 'saveLog', data: logEntry }, 'POST');
+            if (resp && resp.status === 'unauthorized') {
+              showToast('로컬 저장됨 (시트 토큰 확인 필요)');
+              return;
+            }
+            showToast('구글 시트에 계산 기록이 저장되었습니다.');
+            return;
+          } catch (err) {
+            showToast('로컬 저장됨 (시트 전송 재시도 필요)');
+            return;
+          }
+        }
+        showToast('로컬 이력에 저장되었습니다.');
+      }
+// ... existing code ...
+        if (isAuthed() && hasValidSheetUrl()) {
+          syncFromSheet(true);
+        } else {
+          updateSyncStatus(false, '로컬 저장 모드');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
