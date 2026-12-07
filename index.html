@@ -1,0 +1,1546 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>스파클 스마트 물류비 계산기</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter & Noto Sans KR 웹폰트 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Daum(Kakao) 우편번호 서비스 -->
+  <script src="https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans KR"', 'Inter', 'system-ui', 'sans-serif']
+          },
+          colors: {
+            sparkle: {
+              50: '#f0f9ff',
+              100: '#e0f2fe',
+              500: '#0ea5e9',
+              600: '#0284c7',
+              700: '#0369a1',
+              900: '#0c4a6e'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Noto Sans KR', 'Inter', system-ui, sans-serif;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.55);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 antialiased selection:bg-sky-600 selection:text-white">
+
+  <!-- 알림 토스트 메시지 (alert 대체) -->
+  <div id="toastBox" class="fixed bottom-5 right-5 z-[9999] hidden max-w-sm rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-2xl border border-slate-700 transition-all">
+    <span id="toastMessage"></span>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- 1. 접근 코드 로그인 화면 (코드 내 비밀번호 하드코딩 없음) -->
+  <!-- ========================================================= -->
+  <div id="loginScreen" class="fixed inset-0 z-[5000] flex items-center justify-center bg-slate-900/85 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md rounded-2xl bg-white p-7 sm:p-8 shadow-2xl border border-slate-200">
+      <div class="flex items-center gap-3.5 mb-6">
+        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500 to-blue-700 text-white shadow-lg">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-xl font-extrabold tracking-tight text-slate-900">스파클 스마트 물류비 계산기</h1>
+          <p class="text-xs text-slate-500 mt-0.5">배차 운임 산출 및 Google Sheets 실시간 동기화</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="space-y-4" autocomplete="off">
+        <div>
+          <label for="tokenInput" class="block text-sm font-bold text-slate-700 mb-1.5">
+            접근 코드(비밀번호)
+          </label>
+          <input
+            id="tokenInput"
+            type="password"
+            placeholder="접근 코드를 입력하세요"
+            class="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/30 transition"
+            required
+          />
+          <p id="loginErrorText" class="mt-2 text-xs font-semibold text-rose-600 hidden">
+            접근 코드가 일치하지 않습니다. 다시 확인해 주세요.
+          </p>
+        </div>
+
+        <button
+          id="loginSubmitBtn"
+          type="submit"
+          class="w-full rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] px-4 py-3 text-sm font-bold text-white shadow-md transition flex items-center justify-center gap-2"
+        >
+          <span>로그인 및 계산기 열기</span>
+        </button>
+      </form>
+
+      <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-[11px] font-medium text-slate-500">
+        <span>인가된 담당자 전용 시스템</span>
+        <span class="inline-flex items-center gap-1 text-sky-700 font-semibold">
+          <span class="h-1.5 w-1.5 rounded-full bg-sky-600"></span>
+          서버 토큰 실시간 검증
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- 2. 메인 대시보드 (서버 토큰 인증 성공 후 표시)           -->
+  <!-- ========================================================= -->
+  <div id="appContainer" class="hidden min-h-screen flex flex-col">
+
+    <!-- 상단 헤더 -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-xs">
+      <div class="mx-auto max-w-7xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 text-white shadow">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
+                스파클 스마트 물류비 계산기
+              </h1>
+              <span id="syncBadge" class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-200">
+                <span id="syncDot" class="h-2 w-2 rounded-full bg-emerald-500"></span>
+                <span id="syncLabel">시트 연결됨</span>
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 hidden sm:block">
+              5대 생산공장(하이엠·삼정·지리산·알프스·대정) &amp; 물류센터 기반 배차 운임 산출
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            id="btnSyncSheets"
+            class="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition"
+          >
+            ↻ 시트 새로고침
+          </button>
+          <button
+            type="button"
+            id="btnExportCsv"
+            class="rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 px-3 py-2 text-xs font-bold text-sky-700 transition"
+          >
+            📥 엑셀(CSV) 다운로드
+          </button>
+          <button
+            type="button"
+            id="btnLogout"
+            class="rounded-xl bg-slate-800 hover:bg-slate-900 px-3 py-2 text-xs font-bold text-white transition"
+          >
+            로그아웃
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 메인 컨텐츠 그리드 -->
+    <main class="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- ===================================================== -->
+      <!-- 좌측 영역 (lg:col-span-5): 출발지 · 도착지 · 운임 설정 -->
+      <!-- ===================================================== -->
+      <section class="lg:col-span-5 space-y-5">
+
+        <!-- 출발지 (5대 생산공장 + 주요 물류센터) -->
+        <div class="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <span class="inline-block h-2.5 w-2.5 rounded-full bg-sky-600"></span>
+              출발지 선택 (5대 생산공장 · 물류센터)
+            </h2>
+          </div>
+
+          <!-- 5대 생산공장 빠른 선택 -->
+          <div class="mb-3">
+            <div class="text-[11px] font-bold text-slate-500 mb-1.5">5대 생산공장 원클릭 선택</div>
+            <div id="factoryButtonsGrid" class="grid grid-cols-3 sm:grid-cols-5 gap-1.5"></div>
+          </div>
+
+          <!-- 주요 물류센터 빠른 선택 -->
+          <div class="mb-3">
+            <div class="text-[11px] font-bold text-slate-500 mb-1.5">주요 물류센터</div>
+            <div id="hubButtonsRow" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <!-- 출발지 명칭 & 주소 입력 + Daum 우편번호 검색 -->
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="flex gap-2">
+              <input
+                id="originNameInput"
+                type="text"
+                placeholder="출발지명 (예: 하이엠 공장)"
+                class="w-1/3 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none"
+              />
+              <input
+                id="originAddressInput"
+                type="text"
+                placeholder="출발지 도로명/지번 주소"
+                class="flex-1 min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none"
+              />
+              <button
+                type="button"
+                id="btnSearchOriginAddr"
+                class="shrink-0 rounded-xl bg-amber-400 hover:bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950 transition"
+              >
+                주소검색
+              </button>
+            </div>
+            <p id="originMetaText" class="text-[11px] text-slate-500 truncate"></p>
+          </div>
+        </div>
+
+        <!-- 도착지 (대리점/거래처 입력 & 즐겨찾기) -->
+        <div class="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <span class="inline-block h-2.5 w-2.5 rounded-full bg-rose-500"></span>
+              도착지 (대리점 · 거래처 · 물류센터)
+            </h2>
+            <button
+              type="button"
+              id="btnAddFavorite"
+              class="rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 px-2.5 py-1 text-xs font-bold text-amber-800 transition"
+            >
+              ★ 즐겨찾기 저장
+            </button>
+          </div>
+
+          <!-- 즐겨찾기 칩 목록 (Google Sheets 동기화) -->
+          <div class="mb-3">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-bold text-slate-500">저장된 즐겨찾기 거래처 (클릭 시 적용 / × 삭제)</span>
+              <span id="favCountText" class="text-[11px] font-semibold text-slate-400">0개</span>
+            </div>
+            <div id="favoritesChipList" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto custom-scrollbar pr-1"></div>
+          </div>
+
+          <!-- 도착지 명칭 & 주소 입력 + Daum 우편번호 검색 -->
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="flex gap-2">
+              <input
+                id="destNameInput"
+                type="text"
+                placeholder="거래처/대리점명 (예: 창원대리점)"
+                class="w-1/3 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none"
+              />
+              <input
+                id="destAddressInput"
+                type="text"
+                placeholder="도착지 도로명/지번 주소 입력"
+                class="flex-1 min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none"
+              />
+              <button
+                type="button"
+                id="btnSearchDestAddr"
+                class="shrink-0 rounded-xl bg-amber-400 hover:bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950 transition"
+              >
+                주소검색
+              </button>
+            </div>
+            <div class="flex gap-2">
+              <input
+                id="destMemoInput"
+                type="text"
+                placeholder="즐겨찾기 등록용 메모 (예: 오전 하차, 지게차 보유)"
+                class="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 focus:border-sky-600 focus:bg-white focus:outline-none"
+              />
+            </div>
+            <p id="destMetaText" class="text-[11px] text-slate-500 truncate"></p>
+          </div>
+        </div>
+
+        <!-- 차량 톤수 · 거리 · 단가 및 추가비용 설정 -->
+        <div class="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-extrabold text-slate-900">차량 톤수 · 거리 · 운임 단가 설정</h2>
+            <button
+              type="button"
+              id="btnRecalcDefaultFare"
+              class="text-xs font-bold text-sky-600 hover:underline"
+            >
+              표준 기본운임 재산출
+            </button>
+          </div>
+
+          <!-- 차량 톤수 선택 -->
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1.5">차량 톤수 선택</label>
+            <div id="vehicleButtonsGrid" class="grid grid-cols-3 gap-1.5"></div>
+          </div>
+
+          <!-- 주행거리(km) 및 운행방식 -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="distanceKmInput" class="block text-xs font-bold text-slate-600 mb-1">
+                적용 거리 (km, 직접 수정 가능)
+              </label>
+              <div class="relative">
+                <input
+                  id="distanceKmInput"
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 pr-10 text-sm font-extrabold text-sky-700 focus:border-sky-600 focus:bg-white focus:outline-none"
+                />
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">km</span>
+              </div>
+              <p id="straightDistHint" class="mt-1 text-[11px] text-slate-400">직선거리 × 1.28 도로보정 적용</p>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">운행 구분</label>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button type="button" data-trip="oneway" class="trip-mode-btn rounded-xl border px-2.5 py-2.5 text-xs font-bold transition">
+                  편도 (×1)
+                </button>
+                <button type="button" data-trip="round" class="trip-mode-btn rounded-xl border px-2.5 py-2.5 text-xs font-bold transition">
+                  왕복 (×1.8)
+                </button>
+              </div>
+              <p class="mt-1 text-[11px] text-slate-400">왕복 선택 시 회차 요율 반영</p>
+            </div>
+          </div>
+
+          <!-- 기본운임 & 추가비용 -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="baseCostInput" class="block text-xs font-bold text-slate-600 mb-1">
+                기본 운임 (원, 수정 가능)
+              </label>
+              <input
+                id="baseCostInput"
+                type="number"
+                step="1000"
+                min="0"
+                class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-extrabold text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label for="extraCostInput" class="block text-xs font-bold text-slate-600 mb-1">
+                추가 비용 (상하차/경유/수작업)
+              </label>
+              <input
+                id="extraCostInput"
+                type="number"
+                step="1000"
+                min="0"
+                value="0"
+                class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-extrabold text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <!-- 추가비용 빠른 버튼 -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] font-bold text-slate-500 mr-1">추가비 빠른추가:</span>
+            <button type="button" data-extra-add="10000" class="extra-quick-btn rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">+1만</button>
+            <button type="button" data-extra-add="20000" class="extra-quick-btn rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">+2만</button>
+            <button type="button" data-extra-add="30000" class="extra-quick-btn rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">+3만</button>
+            <button type="button" data-extra-add="50000" class="extra-quick-btn rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">+5만</button>
+            <button type="button" id="btnResetExtra" class="rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2 py-1 text-[11px] font-bold text-rose-700">초기화</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================== -->
+      <!-- 우측 영역 (lg:col-span-7): 산출 결과 · 톤수별 비교 · 이력 -->
+      <!-- ===================================================== -->
+      <section class="lg:col-span-7 space-y-5">
+
+        <!-- 실시간 물류비 산출 결과 카드 -->
+        <div class="rounded-2xl bg-white p-5 sm:p-6 shadow-sm border border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div>
+              <span class="text-xs font-extrabold uppercase tracking-wider text-sky-600">실시간 물류비 산출 결과</span>
+              <h3 id="routeHeadline" class="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">
+                하이엠 → 창원물류센터
+              </h3>
+            </div>
+            <button
+              type="button"
+              id="btnSaveHistory"
+              class="rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-md transition flex items-center gap-1.5"
+            >
+              <span>✓ Google Sheets 계산이력 저장</span>
+            </button>
+          </div>
+
+          <!-- 3대 핵심 요약 박스 -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4">
+            <div class="rounded-2xl bg-gradient-to-br from-sky-600 to-blue-700 p-4 text-white shadow">
+              <div class="text-xs font-semibold text-sky-100">총 물류비 (기본 + 추가)</div>
+              <div id="summaryTotalCost" class="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">0원</div>
+              <div id="summaryVehicleBadge" class="mt-1 text-[11px] text-sky-100">5톤 · 편도 기준</div>
+            </div>
+
+            <div class="rounded-2xl bg-slate-50 p-4 border border-slate-200">
+              <div class="text-xs font-bold text-slate-500">기본 운임 / 추가 비용</div>
+              <div id="summaryBaseCost" class="mt-1 text-xl font-extrabold text-slate-900">0원</div>
+              <div id="summaryExtraCost" class="mt-1 text-xs font-semibold text-amber-700">추가비용 +0원</div>
+            </div>
+
+            <div class="rounded-2xl bg-slate-50 p-4 border border-slate-200">
+              <div class="text-xs font-bold text-slate-500">적용 주행거리 / km당 단가</div>
+              <div id="summaryDistance" class="mt-1 text-xl font-extrabold text-slate-900">0.0 km</div>
+              <div id="summaryPerKm" class="mt-1 text-xs font-semibold text-slate-500">km당 0원</div>
+            </div>
+          </div>
+
+          <!-- 비고(메모) 입력란 -->
+          <div>
+            <label for="historyNoteInput" class="block text-xs font-bold text-slate-600 mb-1">계산 이력 비고 / 배차 메모</label>
+            <input
+              id="historyNoteInput"
+              type="text"
+              placeholder="예: 18.9L 18파레트 상차, 오전 9시 도착 요청, 수작업비 포함"
+              class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <!-- 차량 톤수별 표준 운임 비교표 -->
+        <div class="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900">차량 톤수별 표준 운임 한눈에 비교</h2>
+            <span class="text-xs text-slate-500">현재 거리·운행구분 기준</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50 text-slate-600">
+                  <th class="py-2.5 px-3 font-bold rounded-tl-lg">차량 톤수</th>
+                  <th class="py-2.5 px-3 font-bold">적재 참고</th>
+                  <th class="py-2.5 px-3 font-bold">예상 기본운임</th>
+                  <th class="py-2.5 px-3 font-bold text-right rounded-tr-lg">총 물류비(추가비 포함)</th>
+                </tr>
+              </thead>
+              <tbody id="vehicleComparisonBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Google Sheets 계산 이력 목록 -->
+        <div class="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm font-extrabold text-slate-900">Google Sheets 계산 이력</h2>
+              <p class="text-[11px] text-slate-500">시트에 저장된 배차 계산 내역을 실시간으로 조회·삭제합니다.</p>
+            </div>
+            <span id="historyCountBadge" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
+              총 0건
+            </span>
+          </div>
+
+          <div class="overflow-x-auto max-h-96 overflow-y-auto custom-scrollbar border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="sticky top-0 bg-slate-100 text-slate-700 border-b border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-3 font-bold whitespace-nowrap">계산일시</th>
+                  <th class="py-2.5 px-3 font-bold whitespace-nowrap">출발지 → 도착지</th>
+                  <th class="py-2.5 px-3 font-bold whitespace-nowrap">거리/차량</th>
+                  <th class="py-2.5 px-3 font-bold whitespace-nowrap text-right">총 물류비</th>
+                  <th class="py-2.5 px-3 font-bold whitespace-nowrap">비고</th>
+                  <th class="py-2.5 px-3 font-bold whitespace-nowrap text-center">관리</th>
+                </tr>
+              </thead>
+              <tbody id="historyTableBody" class="divide-y divide-slate-100">
+                <tr>
+                  <td colspan="6" class="py-8 text-center text-slate-400">저장된 계산 이력이 없습니다.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+    </main>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- 3. Daum 우편번호 검색 인라인 모달                         -->
+  <!-- ========================================================= -->
+  <div id="postcodeModal" class="fixed inset-0 z-[6000] hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="w-full max-w-lg rounded-2xl bg-white overflow-hidden shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50">
+        <div>
+          <h3 id="postcodeTitle" class="text-sm font-extrabold text-slate-900">도로명·지번 주소 검색</h3>
+          <p class="text-[11px] text-slate-500">주소를 선택하면 좌표 변환 및 주행거리가 자동 재계산됩니다.</p>
+        </div>
+        <button
+          type="button"
+          id="btnClosePostcode"
+          class="rounded-lg px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-200 transition"
+        >
+          닫기 ✕
+        </button>
+      </div>
+      <div id="postcodeContainer" class="w-full h-[420px] bg-white"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================
+      // 1. 설정 상수 (비밀번호 하드코딩 없음, Apps Script URL 고정)
+      // =========================================================
+      const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbx6EMV5Pu9YcgEPqORYXeCKaqngZKu3bcCSqf3S4bsiQWWlztHlcejuEcPKVwzUM4Z8Jg/exec';
+      const SESSION_TOKEN_KEY = 'sparkle_logistics_verified_token_v1';
+      const ROAD_CORRECTION_FACTOR = 1.28; // 직선거리 -> 도로 보정계수
+
+      // 5대 생산공장 정확한 실제 주소 및 위경도 좌표
+      const FACTORIES = [
+        {
+          id: 'factory_highm',
+          name: '하이엠',
+          address: '경상남도 고성군 구만면 주평리 산 167-1',
+          lat: 35.0688,
+          lng: 128.3489
+        },
+        {
+          id: 'factory_samjung',
+          name: '삼정',
+          address: '울산광역시 울주군 두서면 옥동길 116',
+          lat: 35.6425,
+          lng: 129.1558
+        },
+        {
+          id: 'factory_jirisan',
+          name: '지리산',
+          address: '경상남도 산청군 삼장면 덕교리 800',
+          lat: 35.2917,
+          lng: 127.8553
+        },
+        {
+          id: 'factory_alps',
+          name: '알프스',
+          address: '울산광역시 울주군 상북면 석남로 660',
+          lat: 35.6119,
+          lng: 129.0642
+        },
+        {
+          id: 'factory_daejeong',
+          name: '대정',
+          address: '충청남도 천안시 동남구 성남면 대정1길 19-11',
+          lat: 36.7578,
+          lng: 127.2356
+        }
+      ];
+
+      // 주요 물류센터 빠른 선택 데이터
+      const LOGISTICS_HUBS = [
+        {
+          id: 'hub_changwon',
+          name: '창원물류센터',
+          address: '경남 창원시 의창구 동정동',
+          lat: 35.2584,
+          lng: 128.6412
+        },
+        {
+          id: 'hub_east_busan',
+          name: '동부산센터',
+          address: '부산광역시 기장군 정관읍 산단로',
+          lat: 35.3214,
+          lng: 129.1782
+        },
+        {
+          id: 'hub_west_busan',
+          name: '서부산센터',
+          address: '부산광역시 강서구 대저동',
+          lat: 35.2118,
+          lng: 128.9574
+        }
+      ];
+
+      // 행정구역 2차 폴백 좌표 사전 (지오코딩 실패 시 대비)
+      const REGION_FALLBACK_COORDS = {
+        '창원시 의창구': [35.2539, 128.6341],
+        '창원시 성산구': [35.2279, 128.6811],
+        '창원시 마산합포구': [35.1965, 128.5678],
+        '창원시 마산회원구': [35.2365, 128.5812],
+        '창원시 진해구': [35.1545, 128.6632],
+        '고성군': [35.0688, 128.3489],
+        '김해시': [35.2285, 128.8811],
+        '양산시': [35.3350, 129.0372],
+        '함안군': [35.2725, 128.4065],
+        '산청군': [35.2917, 127.8553],
+        '진주시': [35.1800, 128.1076],
+        '거제시': [34.8806, 128.6217],
+        '통영시': [34.8544, 128.4332],
+        '천안시 동남구': [36.7578, 127.2356],
+        '천안시 서북구': [36.8151, 127.1139],
+        '울주군': [35.6119, 129.0642],
+        '울산광역시 남구': [35.5437, 129.3292],
+        '해운대구': [35.1631, 129.1635],
+        '강서구': [35.2118, 128.9574],
+        '기장군': [35.2446, 129.2223],
+        '부산진구': [35.1629, 129.0532],
+        '사상구': [35.1526, 128.9912]
+      };
+
+      // 차량 톤수별 표준 운임 테이블 (기본출발료 + km당 단가)
+      const VEHICLE_SPECS = [
+        { key: '1톤', label: '1톤', capacity: '2파레트', baseFee: 55000, ratePerKm: 1100 },
+        { key: '2.5톤', label: '2.5톤', capacity: '4파레트', baseFee: 85000, ratePerKm: 1350 },
+        { key: '3.5톤', label: '3.5톤', capacity: '6파레트', baseFee: 105000, ratePerKm: 1500 },
+        { key: '5톤', label: '5톤', capacity: '8~12파레트', baseFee: 135000, ratePerKm: 1750 },
+        { key: '11톤', label: '11톤', capacity: '18파레트', baseFee: 195000, ratePerKm: 2250 },
+        { key: '25톤', label: '25톤', capacity: '22~24파레트', baseFee: 260000, ratePerKm: 2850 }
+      ];
+
+      // =========================================================
+      // 2. 애플리케이션 상태
+      // =========================================================
+      const state = {
+        origin: {
+          name: FACTORIES[0].name,
+          address: FACTORIES[0].address,
+          lat: FACTORIES[0].lat,
+          lng: FACTORIES[0].lng
+        },
+        dest: {
+          name: LOGISTICS_HUBS[0].name,
+          address: LOGISTICS_HUBS[0].address,
+          lat: LOGISTICS_HUBS[0].lat,
+          lng: LOGISTICS_HUBS[0].lng
+        },
+        vehicleKey: '5톤',
+        tripMode: 'oneway', // 'oneway' | 'round'
+        straightKm: 0,
+        distanceKm: 0,
+        baseCost: 0,
+        extraCost: 0,
+        favorites: [],
+        history: [],
+        postcodeTarget: 'dest'
+      };
+
+      let toastTimer = null;
+
+      // =========================================================
+      // 3. 유틸리티 및 세션 토큰 헬퍼
+      // =========================================================
+      function formatWon(val) {
+        return `${Math.round(Number(val) || 0).toLocaleString('ko-KR')}원`;
+      }
+
+      function showToast(msg) {
+        const box = document.getElementById('toastBox');
+        const msgEl = document.getElementById('toastMessage');
+        if (!box || !msgEl) return;
+        msgEl.textContent = msg;
+        box.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          box.classList.add('hidden');
+        }, 3200);
+      }
+
+      function setSyncStatus(isOk, text) {
+        const badge = document.getElementById('syncBadge');
+        const dot = document.getElementById('syncDot');
+        const label = document.getElementById('syncLabel');
+        if (!badge || !dot || !label) return;
+
+        if (isOk) {
+          badge.className = 'inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-200';
+          dot.className = 'h-2 w-2 rounded-full bg-emerald-500';
+        } else {
+          badge.className = 'inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-700 border border-amber-200';
+          dot.className = 'h-2 w-2 rounded-full bg-amber-500';
+        }
+        label.textContent = text;
+      }
+
+      function getStoredToken() {
+        try {
+          return (sessionStorage.getItem(SESSION_TOKEN_KEY) || '').trim();
+        } catch (e) {
+          return '';
+        }
+      }
+
+      function setStoredToken(token) {
+        try {
+          const clean = String(token || '').trim();
+          if (clean) {
+            sessionStorage.setItem(SESSION_TOKEN_KEY, clean);
+          } else {
+            sessionStorage.removeItem(SESSION_TOKEN_KEY);
+          }
+        } catch (e) {}
+      }
+
+      // =========================================================
+      // 4. Google Apps Script API 통신 (GET 쿼리 & POST 양쪽 호환)
+      // =========================================================
+      async function requestAppsScript(params = {}, method = 'GET', overrideToken = null) {
+        const token = overrideToken !== null ? String(overrideToken).trim() : getStoredToken();
+        if (!token) {
+          return { ok: false, error: 'UNAUTHORIZED' };
+        }
+
+        if (method === 'GET') {
+          const query = new URLSearchParams({
+            ...params,
+            token
+          }).toString();
+          const res = await fetch(`${WEB_APP_URL}?${query}`, {
+            method: 'GET',
+            cache: 'no-store'
+          });
+          return await res.json();
+        } else {
+          const query = new URLSearchParams({
+            action: params.action || 'sync',
+            token
+          }).toString();
+          const res = await fetch(`${WEB_APP_URL}?${query}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'text/plain;charset=utf-8'
+            },
+            body: JSON.stringify({
+              ...params,
+              token
+            })
+          });
+          return await res.json();
+        }
+      }
+
+      // 서버 응답 데이터를 앱 상태에 반영
+      function applySheetData(data) {
+        if (Array.isArray(data.favorites)) {
+          state.favorites = data.favorites
+            .filter(row => row && (row['명칭'] || row.name))
+            .map(row => ({
+              id: String(row['ID'] || row.id || ''),
+              category: String(row['구분'] || row.category || '거래처'),
+              name: String(row['명칭'] || row.name || ''),
+              address: String(row['주소'] || row.address || ''),
+              lat: Number(row['위도'] || row.lat) || 0,
+              lng: Number(row['경도'] || row.lng) || 0,
+              memo: String(row['메모'] || row.memo || '')
+            }));
+          renderFavoritesList();
+        }
+
+        if (Array.isArray(data.history)) {
+          state.history = data.history.map(row => ({
+            id: String(row['ID'] || row.id || ''),
+            createdAt: String(row['계산일시'] || row.createdAt || ''),
+            origin: String(row['출발지'] || row.origin || ''),
+            destination: String(row['도착지'] || row.destination || ''),
+            distance: row['거리(km)'] !== undefined ? row['거리(km)'] : (row.distance || ''),
+            vehicle: String(row['차량톤수'] || row.vehicle || ''),
+            baseCost: Number(row['기본운임'] !== undefined ? row['기본운임'] : row.baseCost) || 0,
+            extraCost: Number(row['추가비용'] !== undefined ? row['추가비용'] : row.extraCost) || 0,
+            totalCost: Number(row['총물류비'] !== undefined ? row['총물류비'] : row.totalCost) || 0,
+            note: String(row['비고'] || row.note || '')
+          }));
+          renderHistoryTable();
+        }
+      }
+
+      async function verifyAndLogin(candidateToken) {
+        const clean = String(candidateToken || '').trim();
+        if (!clean) return false;
+
+        try {
+          // GET 쿼리 파라미터(?action=sync&token=입력값)로 서버 검증 요청
+          const data = await requestAppsScript({ action: 'sync' }, 'GET', clean);
+          if (data && data.ok === true) {
+            setStoredToken(clean);
+            applySheetData(data);
+            setSyncStatus(true, '시트 동기화 완료');
+            return true;
+          }
+          return false;
+        } catch (err) {
+          return false;
+        }
+      }
+
+      async function refreshFromSheets(silent = false) {
+        setSyncStatus(false, '동기화 중...');
+        try {
+          const data = await requestAppsScript({ action: 'sync' }, 'GET');
+          if (data && data.ok === true) {
+            applySheetData(data);
+            setSyncStatus(true, '시트 동기화 완료');
+            if (!silent) showToast('Google Sheets 데이터를 최신화했습니다.');
+          } else {
+            setSyncStatus(false, '인증 만료');
+            setStoredToken('');
+            updateAuthGateUI();
+          }
+        } catch (err) {
+          setSyncStatus(false, '연결 지연');
+          if (!silent) showToast('시트 데이터를 불러오는 중 오류가 발생했습니다.');
+        }
+      }
+
+      // =========================================================
+      // 5. 거리 계산 (Haversine 직선거리 × 1.28 도로보정) & 운임 산출
+      // =========================================================
+      function calculateHaversineKm(lat1, lng1, lat2, lng2) {
+        if (!lat1 || !lng1 || !lat2 || !lng2) return 0;
+        const R = 6371;
+        const toRad = deg => (deg * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function computeStandardFare(vehicleKey, distanceKm, tripMode) {
+        const spec = VEHICLE_SPECS.find(v => v.key === vehicleKey) || VEHICLE_SPECS[3];
+        const dist = Math.max(0, Number(distanceKm) || 0);
+        // 구간 체감 계수 (장거리일수록 km당 단가 소폭 완만화)
+        let distanceFactor = 1.0;
+        if (dist > 200) distanceFactor = 0.88;
+        else if (dist > 100) distanceFactor = 0.94;
+
+        const onewayFare = spec.baseFee + (dist * spec.ratePerKm * distanceFactor);
+        const tripMultiplier = tripMode === 'round' ? 1.8 : 1.0;
+        // 천원 단위 반올림
+        return Math.round((onewayFare * tripMultiplier) / 1000) * 1000;
+      }
+
+      function recalculateDistanceAndFare() {
+        const straight = calculateHaversineKm(
+          state.origin.lat,
+          state.origin.lng,
+          state.dest.lat,
+          state.dest.lng
+        );
+        state.straightKm = Number(straight.toFixed(1));
+        state.distanceKm = Number((straight * ROAD_CORRECTION_FACTOR).toFixed(1));
+        state.baseCost = computeStandardFare(state.vehicleKey, state.distanceKm, state.tripMode);
+
+        document.getElementById('distanceKmInput').value = state.distanceKm.toFixed(1);
+        document.getElementById('baseCostInput').value = state.baseCost;
+        document.getElementById('straightDistHint').textContent =
+          `직선 ${state.straightKm.toFixed(1)}km × 1.28 보정 = ${state.distanceKm.toFixed(1)}km`;
+
+        renderCalculationSummary();
+      }
+
+      function renderCalculationSummary() {
+        const base = Math.max(0, Number(state.baseCost) || 0);
+        const extra = Math.max(0, Number(state.extraCost) || 0);
+        const total = base + extra;
+        const dist = Math.max(0, Number(state.distanceKm) || 0);
+        const perKm = dist > 0 ? Math.round(total / dist) : 0;
+        const tripText = state.tripMode === 'round' ? '왕복' : '편도';
+
+        document.getElementById('routeHeadline').textContent = `${state.origin.name} → ${state.dest.name}`;
+        document.getElementById('summaryTotalCost').textContent = formatWon(total);
+        document.getElementById('summaryVehicleBadge').textContent = `${state.vehicleKey} · ${tripText} 기준`;
+        document.getElementById('summaryBaseCost').textContent = formatWon(base);
+        document.getElementById('summaryExtraCost').textContent = `추가비용 +${formatWon(extra)}`;
+        document.getElementById('summaryDistance').textContent = `${dist.toFixed(1)} km`;
+        document.getElementById('summaryPerKm').textContent = `km당 약 ${formatWon(perKm)}`;
+
+        document.getElementById('originMetaText').textContent =
+          `${state.origin.address} (위도 ${state.origin.lat.toFixed(4)}, 경도 ${state.origin.lng.toFixed(4)})`;
+        document.getElementById('destMetaText').textContent =
+          `${state.dest.address} (위도 ${state.dest.lat.toFixed(4)}, 경도 ${state.dest.lng.toFixed(4)})`;
+
+        renderVehicleComparisonTable();
+      }
+
+      function renderVehicleComparisonTable() {
+        const tbody = document.getElementById('vehicleComparisonBody');
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        const extra = Math.max(0, Number(state.extraCost) || 0);
+        VEHICLE_SPECS.forEach(spec => {
+          const isSelected = spec.key === state.vehicleKey;
+          const stdFare = isSelected
+            ? (Number(state.baseCost) || 0)
+            : computeStandardFare(spec.key, state.distanceKm, state.tripMode);
+          const total = stdFare + extra;
+
+          const tr = document.createElement('tr');
+          tr.className = isSelected
+            ? 'bg-sky-50/90 font-bold text-sky-950 cursor-pointer'
+            : 'hover:bg-slate-50 cursor-pointer transition';
+
+          tr.innerHTML = `
+            <td class="py-2.5 px-3">
+              ${spec.label}
+              ${isSelected ? '<span class="ml-1.5 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">선택됨</span>' : ''}
+            </td>
+            <td class="py-2.5 px-3 text-slate-600">${spec.capacity}</td>
+            <td class="py-2.5 px-3">${formatWon(stdFare)}</td>
+            <td class="py-2.5 px-3 text-right font-extrabold text-sky-700">${formatWon(total)}</td>
+          `;
+
+          tr.addEventListener('click', () => {
+            state.vehicleKey = spec.key;
+            state.baseCost = computeStandardFare(state.vehicleKey, state.distanceKm, state.tripMode);
+            document.getElementById('baseCostInput').value = state.baseCost;
+            syncVehicleAndTripButtons();
+            renderCalculationSummary();
+          });
+
+          tbody.appendChild(tr);
+        });
+      }
+
+      // =========================================================
+      // 6. Daum 우편번호 검색 & 좌표 변환
+      // =========================================================
+      function fallbackCoordsByRegion(sigungu, bname) {
+        const sg = (sigungu || '').trim();
+        const bn = (bname || '').trim();
+        for (const key of Object.keys(REGION_FALLBACK_COORDS)) {
+          if ((sg && (sg.includes(key) || key.includes(sg))) || (bn && (bn.includes(key) || key.includes(bn)))) {
+            return REGION_FALLBACK_COORDS[key];
+          }
+        }
+        return [35.2279, 128.6811];
+      }
+
+      async function geocodeAddress(address, sigungu, bname) {
+        const [fbLat, fbLng] = fallbackCoordsByRegion(sigungu, bname);
+        try {
+          const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=kr&limit=1&q=${encodeURIComponent(address)}`;
+          const res = await fetch(url, { headers: { 'Accept-Language': 'ko' } });
+          if (res.ok) {
+            const list = await res.json();
+            if (Array.isArray(list) && list.length > 0) {
+              return {
+                lat: Number(list[0].lat),
+                lng: Number(list[0].lon)
+              };
+            }
+          }
+        } catch (e) {}
+        return { lat: fbLat, lng: fbLng };
+      }
+
+      function openPostcodeSearch(target) {
+        state.postcodeTarget = target === 'origin' ? 'origin' : 'dest';
+        const modal = document.getElementById('postcodeModal');
+        const container = document.getElementById('postcodeContainer');
+        const title = document.getElementById('postcodeTitle');
+
+        title.textContent = state.postcodeTarget === 'origin'
+          ? '출발지 도로명·지번 주소 검색'
+          : '도착지 도로명·지번 주소 검색';
+
+        container.innerHTML = '';
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        if (!window.daum || !window.daum.Postcode) {
+          container.innerHTML = '<div class="p-6 text-center text-sm text-rose-600">우편번호 검색 모듈을 불러오지 못했습니다.</div>';
+          return;
+        }
+
+        new window.daum.Postcode({
+          width: '100%',
+          height: '100%',
+          oncomplete: async function (data) {
+            const roadOrJibun = data.roadAddress || data.jibunAddress || data.address || '';
+            const placeName = data.buildingName || data.bname || roadOrJibun;
+            const coords = await geocodeAddress(roadOrJibun, data.sigungu, data.bname);
+
+            if (state.postcodeTarget === 'origin') {
+              state.origin = {
+                name: placeName,
+                address: roadOrJibun,
+                lat: coords.lat,
+                lng: coords.lng
+              };
+              document.getElementById('originNameInput').value = placeName;
+              document.getElementById('originAddressInput').value = roadOrJibun;
+            } else {
+              state.dest = {
+                name: placeName,
+                address: roadOrJibun,
+                lat: coords.lat,
+                lng: coords.lng
+              };
+              document.getElementById('destNameInput').value = placeName;
+              document.getElementById('destAddressInput').value = roadOrJibun;
+            }
+
+            closePostcodeModal();
+            recalculateDistanceAndFare();
+            showToast('주소가 적용되어 거리와 운임이 자동 계산되었습니다.');
+          }
+        }).embed(container);
+      }
+
+      function closePostcodeModal() {
+        const modal = document.getElementById('postcodeModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+
+      // =========================================================
+      // 7. Google Sheets 즐겨찾기 & 계산이력 CRUD 및 CSV 다운로드
+      // =========================================================
+      async function handleSaveFavorite() {
+        const name = (document.getElementById('destNameInput').value || '').trim();
+        const address = (document.getElementById('destAddressInput').value || '').trim();
+        const memo = (document.getElementById('destMemoInput').value || '').trim();
+
+        if (!name || !address) {
+          showToast('즐겨찾기에 등록할 도착지명과 주소를 입력해 주세요.');
+          return;
+        }
+
+        try {
+          const resp = await requestAppsScript({
+            action: 'saveFavorite',
+            item: {
+              id: 'FAV_' + Date.now(),
+              category: '거래처',
+              name,
+              address,
+              lat: state.dest.lat,
+              lng: state.dest.lng,
+              memo
+            }
+          }, 'POST');
+
+          if (resp && resp.ok === true) {
+            applySheetData(resp);
+            document.getElementById('destMemoInput').value = '';
+            showToast(`'${name}' 거래처가 Google Sheets 즐겨찾기에 저장되었습니다.`);
+          } else {
+            showToast('즐겨찾기 저장에 실패했습니다. 인증 상태를 확인해 주세요.');
+          }
+        } catch (err) {
+          showToast('Google Sheets 즐겨찾기 저장 중 오류가 발생했습니다.');
+        }
+      }
+
+      async function handleDeleteFavorite(id, name) {
+        if (!id) return;
+        try {
+          const resp = await requestAppsScript({
+            action: 'deleteFavorite',
+            id
+          }, 'POST');
+
+          if (resp && resp.ok === true) {
+            applySheetData(resp);
+            showToast(`'${name}' 즐겨찾기가 삭제되었습니다.`);
+          }
+        } catch (err) {
+          showToast('즐겨찾기 삭제 중 오류가 발생했습니다.');
+        }
+      }
+
+      async function handleSaveHistory() {
+        const originName = (document.getElementById('originNameInput').value || state.origin.name).trim();
+        const destName = (document.getElementById('destNameInput').value || state.dest.name).trim();
+        const base = Math.max(0, Number(state.baseCost) || 0);
+        const extra = Math.max(0, Number(state.extraCost) || 0);
+        const total = base + extra;
+        const note = (document.getElementById('historyNoteInput').value || '').trim();
+        const tripText = state.tripMode === 'round' ? '왕복' : '편도';
+
+        const btn = document.getElementById('btnSaveHistory');
+        btn.disabled = true;
+        btn.textContent = '시트 저장 중...';
+
+        try {
+          const resp = await requestAppsScript({
+            action: 'saveHistory',
+            item: {
+              id: 'HIS_' + Date.now(),
+              origin: `${originName} (${state.origin.address})`,
+              destination: `${destName} (${state.dest.address})`,
+              distance: Number(state.distanceKm.toFixed(1)),
+              vehicle: `${state.vehicleKey}(${tripText})`,
+              baseCost: base,
+              extraCost: extra,
+              totalCost: total,
+              note
+            }
+          }, 'POST');
+
+          if (resp && resp.ok === true) {
+            applySheetData(resp);
+            document.getElementById('historyNoteInput').value = '';
+            showToast('계산 이력이 Google Sheets에 저장되었습니다.');
+          } else {
+            showToast('이력 저장에 실패했습니다. 다시 시도해 주세요.');
+          }
+        } catch (err) {
+          showToast('Google Sheets 이력 저장 중 오류가 발생했습니다.');
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = '<span>✓ Google Sheets 계산이력 저장</span>';
+        }
+      }
+
+      async function handleDeleteHistory(id) {
+        if (!id) return;
+        try {
+          const resp = await requestAppsScript({
+            action: 'deleteHistory',
+            id
+          }, 'POST');
+
+          if (resp && resp.ok === true) {
+            applySheetData(resp);
+            showToast('선택한 계산 이력이 삭제되었습니다.');
+          }
+        } catch (err) {
+          showToast('이력 삭제 중 오류가 발생했습니다.');
+        }
+      }
+
+      function exportHistoryToCsv() {
+        if (!state.history || state.history.length === 0) {
+          showToast('다운로드할 계산 이력이 없습니다.');
+          return;
+        }
+
+        const headers = ['계산일시', '출발지', '도착지', '거리(km)', '차량톤수', '기본운임', '추가비용', '총물류비', '비고'];
+        const escapeCsv = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+        const rows = state.history.map(item => [
+          item.createdAt,
+          item.origin,
+          item.destination,
+          item.distance,
+          item.vehicle,
+          item.baseCost,
+          item.extraCost,
+          item.totalCost,
+          item.note
+        ].map(escapeCsv).join(','));
+
+        const csvContent = '\uFEFF' + [headers.map(escapeCsv).join(','), ...rows].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement('a');
+        const today = new Date().toISOString().slice(0, 10);
+        link.href = url;
+        link.download = `스파클_물류비계산이력_${today}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showToast('엑셀(CSV) 파일이 다운로드되었습니다.');
+      }
+
+      // =========================================================
+      // 8. UI 렌더링 (5대 공장, 물류센터, 즐겨찾기, 이력 테이블)
+      // =========================================================
+      function renderFactoryAndHubButtons() {
+        const factoryGrid = document.getElementById('factoryButtonsGrid');
+        const hubRow = document.getElementById('hubButtonsRow');
+        if (!factoryGrid || !hubRow) return;
+
+        factoryGrid.innerHTML = '';
+        FACTORIES.forEach(f => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.title = `${f.name} : ${f.address}`;
+          btn.className = 'rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-600 hover:text-white hover:border-sky-600 px-2.5 py-2 text-xs font-extrabold text-sky-900 transition shadow-2xs';
+          btn.textContent = f.name;
+          btn.addEventListener('click', () => {
+            state.origin = { name: f.name, address: f.address, lat: f.lat, lng: f.lng };
+            document.getElementById('originNameInput').value = f.name;
+            document.getElementById('originAddressInput').value = f.address;
+            recalculateDistanceAndFare();
+            showToast(`출발지 [${f.name}] 공장이 적용되었습니다.`);
+          });
+          factoryGrid.appendChild(btn);
+        });
+
+        hubRow.innerHTML = '';
+        LOGISTICS_HUBS.forEach(h => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.title = `${h.name} : ${h.address}`;
+          btn.className = 'rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-700 transition';
+          btn.textContent = h.name;
+          btn.addEventListener('click', () => {
+            state.origin = { name: h.name, address: h.address, lat: h.lat, lng: h.lng };
+            document.getElementById('originNameInput').value = h.name;
+            document.getElementById('originAddressInput').value = h.address;
+            recalculateDistanceAndFare();
+            showToast(`출발지 [${h.name}]가 적용되었습니다.`);
+          });
+          hubRow.appendChild(btn);
+        });
+      }
+
+      function renderFavoritesList() {
+        const listEl = document.getElementById('favoritesChipList');
+        const countEl = document.getElementById('favCountText');
+        if (!listEl || !countEl) return;
+
+        countEl.textContent = `${state.favorites.length}개`;
+        listEl.innerHTML = '';
+
+        // 기본 물류센터 빠른 도착지 칩 + 시트 즐겨찾기 칩 병행 표시
+        LOGISTICS_HUBS.forEach(h => {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.title = h.address;
+          chip.className = 'rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 transition';
+          chip.textContent = h.name;
+          chip.addEventListener('click', () => {
+            state.dest = { name: h.name, address: h.address, lat: h.lat, lng: h.lng };
+            document.getElementById('destNameInput').value = h.name;
+            document.getElementById('destAddressInput').value = h.address;
+            recalculateDistanceAndFare();
+          });
+          listEl.appendChild(chip);
+        });
+
+        state.favorites.forEach(fav => {
+          const wrap = document.createElement('div');
+          wrap.className = 'inline-flex items-center rounded-lg border border-amber-300 bg-amber-50 text-amber-950 text-xs font-bold overflow-hidden';
+
+          const selectBtn = document.createElement('button');
+          selectBtn.type = 'button';
+          selectBtn.className = 'px-2.5 py-1 hover:bg-amber-100 transition text-left';
+          selectBtn.title = fav.memo ? `${fav.address} (${fav.memo})` : fav.address;
+          selectBtn.textContent = `★ ${fav.name}`;
+          selectBtn.addEventListener('click', () => {
+            state.dest = {
+              name: fav.name,
+              address: fav.address,
+              lat: fav.lat || 35.2279,
+              lng: fav.lng || 128.6811
+            };
+            document.getElementById('destNameInput').value = fav.name;
+            document.getElementById('destAddressInput').value = fav.address;
+            if (fav.memo) {
+              document.getElementById('historyNoteInput').value = fav.memo;
+            }
+            recalculateDistanceAndFare();
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'px-1.5 py-1 text-amber-700 hover:bg-rose-500 hover:text-white transition';
+          delBtn.title = '즐겨찾기 삭제';
+          delBtn.textContent = '×';
+          delBtn.addEventListener('click', () => handleDeleteFavorite(fav.id, fav.name));
+
+          wrap.appendChild(selectBtn);
+          wrap.appendChild(delBtn);
+          listEl.appendChild(wrap);
+        });
+      }
+
+      function renderHistoryTable() {
+        const tbody = document.getElementById('historyTableBody');
+        const badge = document.getElementById('historyCountBadge');
+        if (!tbody || !badge) return;
+
+        badge.textContent = `총 ${state.history.length}건`;
+        if (state.history.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-400">저장된 계산 이력이 없습니다.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = '';
+        // 최신 내역이 위에 오도록 역순 표시
+        const reversed = [...state.history].reverse();
+        reversed.forEach(item => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-50 transition';
+          tr.innerHTML = `
+            <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${item.createdAt}</td>
+            <td class="py-2.5 px-3 font-bold text-slate-900">
+              <div>${item.origin}</div>
+              <div class="text-sky-700">→ ${item.destination}</div>
+            </td>
+            <td class="py-2.5 px-3 whitespace-nowrap text-slate-700">
+              ${item.distance}km · <span class="font-bold">${item.vehicle}</span>
+            </td>
+            <td class="py-2.5 px-3 text-right whitespace-nowrap">
+              <div class="font-extrabold text-sky-700">${formatWon(item.totalCost)}</div>
+              <div class="text-[10px] text-slate-400">기본 ${formatWon(item.baseCost)} / 추가 ${formatWon(item.extraCost)}</div>
+            </td>
+            <td class="py-2.5 px-3 text-slate-600 max-w-[160px] truncate" title="${item.note || ''}">${item.note || '-'}</td>
+            <td class="py-2.5 px-3 text-center whitespace-nowrap">
+              <button type="button" class="del-his-btn rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white px-2 py-1 text-[11px] font-bold text-rose-700 transition">
+                삭제
+              </button>
+            </td>
+          `;
+          tr.querySelector('.del-his-btn').addEventListener('click', () => handleDeleteHistory(item.id));
+          tbody.appendChild(tr);
+        });
+      }
+
+      function renderVehicleButtons() {
+        const grid = document.getElementById('vehicleButtonsGrid');
+        if (!grid) return;
+        grid.innerHTML = '';
+
+        VEHICLE_SPECS.forEach(spec => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.vehicle = spec.key;
+          btn.className = 'vehicle-select-btn rounded-xl border px-3 py-2 text-xs font-extrabold transition';
+          btn.innerHTML = `<div>${spec.label}</div><div class="text-[10px] font-medium opacity-80">${spec.capacity}</div>`;
+          btn.addEventListener('click', () => {
+            state.vehicleKey = spec.key;
+            state.baseCost = computeStandardFare(state.vehicleKey, state.distanceKm, state.tripMode);
+            document.getElementById('baseCostInput').value = state.baseCost;
+            syncVehicleAndTripButtons();
+            renderCalculationSummary();
+          });
+          grid.appendChild(btn);
+        });
+        syncVehicleAndTripButtons();
+      }
+
+      function syncVehicleAndTripButtons() {
+        document.querySelectorAll('.vehicle-select-btn').forEach(btn => {
+          const active = btn.dataset.vehicle === state.vehicleKey;
+          btn.className = active
+            ? 'vehicle-select-btn rounded-xl border border-sky-600 bg-sky-600 text-white px-3 py-2 text-xs font-extrabold shadow-xs transition'
+            : 'vehicle-select-btn rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 px-3 py-2 text-xs font-extrabold transition';
+        });
+
+        document.querySelectorAll('.trip-mode-btn').forEach(btn => {
+          const active = btn.dataset.trip === state.tripMode;
+          btn.className = active
+            ? 'trip-mode-btn rounded-xl border border-sky-600 bg-sky-600 text-white px-2.5 py-2.5 text-xs font-bold shadow-xs transition'
+            : 'trip-mode-btn rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 px-2.5 py-2.5 text-xs font-bold transition';
+        });
+      }
+
+      // =========================================================
+      // 9. 인증 게이트 화면 전환 및 이벤트 바인딩
+      // =========================================================
+      function updateAuthGateUI() {
+        const loginScreen = document.getElementById('loginScreen');
+        const appContainer = document.getElementById('appContainer');
+        const token = getStoredToken();
+
+        if (token) {
+          loginScreen.classList.add('hidden');
+          appContainer.classList.remove('hidden');
+        } else {
+          loginScreen.classList.remove('hidden');
+          appContainer.classList.add('hidden');
+          document.getElementById('tokenInput').value = '';
+        }
+      }
+
+      function bindAllEvents() {
+        // 로그인 폼 제출 -> Apps Script GET 쿼리(?action=sync&token=입력값) 검증
+        document.getElementById('loginForm').addEventListener('submit', async e => {
+          e.preventDefault();
+          const inputEl = document.getElementById('tokenInput');
+          const errEl = document.getElementById('loginErrorText');
+          const btnEl = document.getElementById('loginSubmitBtn');
+          const tokenVal = (inputEl.value || '').trim();
+
+          errEl.classList.add('hidden');
+          if (!tokenVal) {
+            errEl.classList.remove('hidden');
+            return;
+          }
+
+          btnEl.disabled = true;
+          btnEl.innerHTML = '<span>서버 토큰 검증 중...</span>';
+
+          const ok = await verifyAndLogin(tokenVal);
+
+          btnEl.disabled = false;
+          btnEl.innerHTML = '<span>로그인 및 계산기 열기</span>';
+
+          if (ok) {
+            updateAuthGateUI();
+            showToast('인증에 성공했습니다. Google Sheets와 동기화되었습니다.');
+          } else {
+            errEl.classList.remove('hidden');
+            inputEl.focus();
+          }
+        });
+
+        // 로그아웃
+        document.getElementById('btnLogout').addEventListener('click', () => {
+          setStoredToken('');
+          updateAuthGateUI();
+          showToast('로그아웃되었습니다.');
+        });
+
+        // 시트 수동 새로고침 & CSV 다운로드
+        document.getElementById('btnSyncSheets').addEventListener('click', () => refreshFromSheets(false));
+        document.getElementById('btnExportCsv').addEventListener('click', exportHistoryToCsv);
+
+        // 주소검색 모달 열기/닫기
+        document.getElementById('btnSearchOriginAddr').addEventListener('click', () => openPostcodeSearch('origin'));
+        document.getElementById('btnSearchDestAddr').addEventListener('click', () => openPostcodeSearch('dest'));
+        document.getElementById('btnClosePostcode').addEventListener('click', closePostcodeModal);
+
+        // 출발지·도착지 수동 입력 변경 반영
+        document.getElementById('originNameInput').addEventListener('input', e => {
+          state.origin.name = e.target.value.trim() || '출발지';
+          renderCalculationSummary();
+        });
+        document.getElementById('originAddressInput').addEventListener('change', async e => {
+          const addr = e.target.value.trim();
+          state.origin.address = addr;
+          if (addr) {
+            const coords = await geocodeAddress(addr, addr, '');
+            state.origin.lat = coords.lat;
+            state.origin.lng = coords.lng;
+            recalculateDistanceAndFare();
+          }
+        });
+
+        document.getElementById('destNameInput').addEventListener('input', e => {
+          state.dest.name = e.target.value.trim() || '도착지';
+          renderCalculationSummary();
+        });
+        document.getElementById('destAddressInput').addEventListener('change', async e => {
+          const addr = e.target.value.trim();
+          state.dest.address = addr;
+          if (addr) {
+            const coords = await geocodeAddress(addr, addr, '');
+            state.dest.lat = coords.lat;
+            state.dest.lng = coords.lng;
+            recalculateDistanceAndFare();
+          }
+        });
+
+        // 운행구분(편도/왕복) 토글
+        document.querySelectorAll('.trip-mode-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.tripMode = btn.dataset.trip === 'round' ? 'round' : 'oneway';
+            state.baseCost = computeStandardFare(state.vehicleKey, state.distanceKm, state.tripMode);
+            document.getElementById('baseCostInput').value = state.baseCost;
+            syncVehicleAndTripButtons();
+            renderCalculationSummary();
+          });
+        });
+
+        // 거리 직접 수정 시 운임 연동
+        document.getElementById('distanceKmInput').addEventListener('input', e => {
+          const val = parseFloat(e.target.value);
+          if (!Number.isNaN(val) && val >= 0) {
+            state.distanceKm = val;
+            state.baseCost = computeStandardFare(state.vehicleKey, state.distanceKm, state.tripMode);
+            document.getElementById('baseCostInput').value = state.baseCost;
+            renderCalculationSummary();
+          }
+        });
+
+        // 표준 기본운임 재산출 버튼
+        document.getElementById('btnRecalcDefaultFare').addEventListener('click', () => {
+          state.baseCost = computeStandardFare(state.vehicleKey, state.distanceKm, state.tripMode);
+          document.getElementById('baseCostInput').value = state.baseCost;
+          renderCalculationSummary();
+          showToast('현재 거리와 톤수 기준 표준 기본운임으로 재산출했습니다.');
+        });
+
+        // 기본운임 & 추가비용 직접 수정
+        document.getElementById('baseCostInput').addEventListener('input', e => {
+          state.baseCost = Math.max(0, Number(e.target.value) || 0);
+          renderCalculationSummary();
+        });
+        document.getElementById('extraCostInput').addEventListener('input', e => {
+          state.extraCost = Math.max(0, Number(e.target.value) || 0);
+          renderCalculationSummary();
+        });
+
+        // 추가비용 빠른추가 & 초기화
+        document.querySelectorAll('.extra-quick-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const addVal = Number(btn.dataset.extraAdd) || 0;
+            state.extraCost = (Number(state.extraCost) || 0) + addVal;
+            document.getElementById('extraCostInput').value = state.extraCost;
+            renderCalculationSummary();
+          });
+        });
+        document.getElementById('btnResetExtra').addEventListener('click', () => {
+          state.extraCost = 0;
+          document.getElementById('extraCostInput').value = 0;
+          renderCalculationSummary();
+        });
+
+        // 즐겨찾기 저장 & 계산이력 저장
+        document.getElementById('btnAddFavorite').addEventListener('click', handleSaveFavorite);
+        document.getElementById('btnSaveHistory').addEventListener('click', handleSaveHistory);
+      }
+
+      // =========================================================
+      // 10. 초기화 실행
+      // =========================================================
+      window.addEventListener('DOMContentLoaded', async () => {
+        document.getElementById('originNameInput').value = state.origin.name;
+        document.getElementById('originAddressInput').value = state.origin.address;
+        document.getElementById('destNameInput').value = state.dest.name;
+        document.getElementById('destAddressInput').value = state.dest.address;
+
+        renderFactoryAndHubButtons();
+        renderFavoritesList();
+        renderVehicleButtons();
+        recalculateDistanceAndFare();
+        bindAllEvents();
+
+        // 세션에 유효한 토큰이 남아 있으면 자동 검증 후 진입
+        const savedToken = getStoredToken();
+        if (savedToken) {
+          const valid = await verifyAndLogin(savedToken);
+          if (!valid) {
+            setStoredToken('');
+          }
+        }
+        updateAuthGateUI();
+      });
+    })();
+  </script>
+</body>
+</html>
