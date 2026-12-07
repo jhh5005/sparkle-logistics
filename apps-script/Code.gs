@@ -136,7 +136,11 @@ function handleRequest(e) {
         '비고': pick('비고', 'note', '')
       });
     } else if (action === 'deleteHistory') {
-      deleteRows(histSheet, String(params.id || '').trim(), String(params.createdAt || '').trim());
+      const n = deleteRows(histSheet, String(params.id || '').trim(), String(params.createdAt || '').trim());
+      const res = all();
+      res.deleted = n;
+      res.debug = { id: String(params.id || ''), createdAt: String(params.createdAt || ''), headers: getHeaders(histSheet) };
+      return jsonResponse(res);
     } else if (action === 'saveReference') {
       const item = params.item || params;
       const fee = Number(item.fee) || 0;
@@ -225,10 +229,10 @@ function readRows(sheet) {
   });
 }
 
-// 'ID' 열이 있으면 ID로, 없으면 '기록일시'(또는 '계산일시') 값으로 행 삭제
+// 'ID' 열이 있으면 ID로, 없으면 '기록일시'(또는 '계산일시') 값으로 행 삭제. 지운 행 수를 돌려줌
 function deleteRows(sheet, targetId, createdAt) {
   const lastRow = sheet.getLastRow();
-  if (lastRow <= 1) return;
+  if (lastRow <= 1) return 0;
   const headers = getHeaders(sheet);
   let col = headers.indexOf('ID');
   let target = targetId;
@@ -239,18 +243,27 @@ function deleteRows(sheet, targetId, createdAt) {
     target = createdAt || targetId;
     byTime = true;
   }
-  if (col === -1 || !target) return;
+  if (col === -1 || !target) return 0;
   const targetMs = byTime ? new Date(target).getTime() : NaN;
+  const tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone() || 'Asia/Seoul';
   const cells = sheet.getRange(2, col + 1, lastRow - 1, 1).getValues();
+  let deleted = 0;
   for (let i = cells.length - 1; i >= 0; i--) {
     const v = cells[i][0];
-    const same = String(v).trim() === target ||
-      (byTime && v instanceof Date && !isNaN(targetMs) && Math.abs(v.getTime() - targetMs) < 1000);
+    const isDate = v && typeof v.getTime === 'function';
+    let same = String(v).trim() === target;
+    if (!same && byTime && isDate) {
+      same = (!isNaN(targetMs) && Math.abs(v.getTime() - targetMs) < 1000) ||
+        Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm:ss') === target ||
+        v.toISOString() === target;
+    }
     if (same) {
       sheet.deleteRow(i + 2);
+      deleted++;
       if (byTime) break; // 같은 시각 중복 삭제 방지
     }
   }
+  return deleted;
 }
 
 function jsonResponse(payload) {
