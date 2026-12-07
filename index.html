@@ -369,7 +369,7 @@
                 />
                 <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">km</span>
               </div>
-              <p id="straightDistHint" class="mt-1 text-[11px] text-slate-400">직선거리 × 1.28 도로환산 적용</p>
+              <p id="straightDistHint" class="mt-1 text-[11px] text-slate-400">실도로 경로 거리 조회 중...</p>
             </div>
 
             <div>
@@ -403,12 +403,17 @@
               <span class="text-xs font-bold text-slate-700">운임 산출 방식</span>
               <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
                 <button type="button" data-fare-mode="standard" class="fare-mode-btn rounded-lg px-2.5 py-1 transition">
-                  표준 운임단가표
+                  실측 보정 운임
                 </button>
                 <button type="button" data-fare-mode="manual" class="fare-mode-btn rounded-lg px-2.5 py-1 transition">
                   직접 단가 입력
                 </button>
               </div>
+            </div>
+
+            <div class="flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
+              <span>실측 운임(2~3년 전 출고담당자 문의값) 기준 · 물가/유가 보정(%)</span>
+              <input id="fareAdjustInput" type="number" step="1" value="0" class="w-16 rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-right font-bold text-slate-900" />
             </div>
 
             <!-- 직접 단가 입력 패널 -->
@@ -420,7 +425,7 @@
                   type="number"
                   step="1000"
                   min="0"
-                  value="195000"
+                  value="175000"
                   class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
                 />
               </div>
@@ -431,7 +436,7 @@
                   type="number"
                   step="50"
                   min="0"
-                  value="2250"
+                  value="1320"
                   class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
                 />
               </div>
@@ -482,11 +487,12 @@
             <div class="rounded-2xl bg-gradient-to-br from-sky-600 to-blue-700 p-4 text-white shadow">
               <div class="text-xs font-semibold text-sky-100">기준물류비 (원)</div>
               <div id="summaryBaseCost" class="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">0원</div>
-              <div id="summaryVehicleBadge" class="mt-1 text-[11px] text-sky-100">11톤 · 편도 · 36.3km</div>
+              <div id="summaryVehicleBadge" class="mt-1 text-[11px] text-sky-100">22톤 · 편도 · 40.2km</div>
+              <div id="summaryVatText" class="mt-0.5 text-[11px] font-bold text-white">부가세 포함 0원</div>
             </div>
 
             <div class="rounded-2xl bg-slate-50 p-4 border border-slate-200">
-              <div class="text-xs font-bold text-slate-500">단위당물류비 (원/박스)</div>
+              <div class="text-xs font-bold text-slate-500">단위당물류비 (원/통·팩)</div>
               <div id="summaryUnitCost" class="mt-1 text-2xl font-extrabold text-emerald-700">0원</div>
               <div id="summaryLoadSpec" class="mt-1 text-xs font-semibold text-slate-600">PET 2L · 18PLT (1,440)</div>
             </div>
@@ -497,6 +503,8 @@
               <div id="summaryPerKm" class="mt-1 text-xs font-semibold text-slate-500">km당 0원</div>
             </div>
           </div>
+
+          <div id="calcWarnings" class="hidden mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 space-y-0.5"></div>
 
           <!-- 비고 입력 -->
           <div>
@@ -513,7 +521,7 @@
         <!-- 차량 톤수별 표준 운임 및 단위당물류비 비교표 -->
         <div class="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-sm font-extrabold text-slate-900">차량 톤수별 표준 운임 &amp; 박스당 단가 비교</h2>
+            <h2 class="text-sm font-extrabold text-slate-900">차량 톤수별 예상 운임 &amp; 단위당 단가 비교</h2>
             <span class="text-xs text-slate-500">클릭 시 해당 차량 적용</span>
           </div>
           <div class="overflow-x-auto">
@@ -527,6 +535,44 @@
                 </tr>
               </thead>
               <tbody id="vehicleComparisonBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 실측 참고 운임 (출고담당자 문의값) -->
+        <div class="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm font-extrabold text-slate-900">실측 운임 (Google Sheets '실측운임' 시트)</h2>
+              <p class="text-[11px] text-slate-500">여기 쌓인 실측값으로 차량별 운임 공식이 자동 보정됩니다. 현재 구간과 맞는 행은 강조되고, 오른쪽에 계산기 추정값을 함께 보여줍니다.</p>
+            </div>
+            <span id="refCountBadge" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">0건</span>
+          </div>
+          <div id="fareModelText" class="mb-3 rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-[11px] text-sky-900 space-y-0.5"></div>
+          <div class="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div class="text-[11px] font-bold text-slate-700 mb-1.5">현재 구간을 실측으로 추가 <span id="refAddRouteText" class="font-normal text-slate-500"></span></div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <input id="refFeeInput" type="number" min="0" step="1000" placeholder="실제 금액(별도, 원)" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900" />
+              <input id="refBasisInput" type="text" placeholder="기준시점 (예: 2026-12)" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
+              <input id="refNoteInput" type="text" placeholder="비고 (업체명·출처 등)" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
+              <button id="btnAddReference" type="button" class="rounded-lg bg-amber-500 hover:bg-amber-600 px-2.5 py-1.5 text-xs font-extrabold text-white transition">+ 실측 추가</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto max-h-[320px] overflow-y-auto custom-scrollbar border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="sticky top-0 bg-slate-100 text-slate-700 border-b border-slate-200">
+                <tr>
+                  <th class="py-2 px-3 font-bold whitespace-nowrap">출고지 → 도착지</th>
+                  <th class="py-2 px-3 font-bold whitespace-nowrap">품목</th>
+                  <th class="py-2 px-3 font-bold whitespace-nowrap text-right">PLT</th>
+                  <th class="py-2 px-3 font-bold whitespace-nowrap text-right">실측(별도)</th>
+                  <th class="py-2 px-3 font-bold whitespace-nowrap text-right">실측(VAT포함)</th>
+                  <th class="py-2 px-3 font-bold whitespace-nowrap text-right">계산기 추정(별도)</th>
+                  <th class="py-2 px-3 font-bold whitespace-nowrap">기준시점</th>
+                  <th class="py-2 px-3 font-bold whitespace-nowrap text-center">관리</th>
+                </tr>
+              </thead>
+              <tbody id="referenceRatesBody" class="divide-y divide-slate-100"></tbody>
             </table>
           </div>
         </div>
@@ -667,24 +713,55 @@
         }
       ];
 
-      // 품목 프리셋
+      // 품목 프리셋 (단위적재수량 = 파레트당 통/팩 수)
       const PRODUCT_PRESETS = [
-        { key: 'PET 2L', label: 'PET 2L', defaultUnitPerPlt: 80 },
-        { key: 'PET 500ml', label: 'PET 500ml', defaultUnitPerPlt: 96 },
-        { key: 'PET 330ml', label: 'PET 330ml', defaultUnitPerPlt: 112 },
-        { key: '12L/15L 말통', label: '12L/15L 말통', defaultUnitPerPlt: 48 },
+        { key: 'PET 2L', label: 'PET 2L (80팩)', defaultUnitPerPlt: 80 },
+        { key: 'PET 500mL', label: 'PET 500mL (112팩)', defaultUnitPerPlt: 112 },
+        { key: 'PC 18.9L(48통)', label: 'PC 18.9L (48통)', defaultUnitPerPlt: 48 },
+        { key: 'PC 18.9L(36통)', label: 'PC 18.9L (36통)', defaultUnitPerPlt: 36 },
         { key: '기타 직접입력', label: '기타 직접입력', defaultUnitPerPlt: 80 }
       ];
 
-      // 차량 톤수별 표준 운임단가표 (기본출발료 + km당 단가)
+      // 차량 톤수별 운임 공식 (부가세 별도, 편도): 기본료 + km당 단가 × 실도로거리
+      // 22톤·11톤은 출고담당자 실측 14건(2~3년 전)에 맞춰 보정한 값,
+      // 5톤은 실측이 없어 22톤 대비 약 68% 수준으로 둔 추정값입니다.
       const VEHICLE_SPECS = [
-        { key: '1톤', label: '1톤', capacity: '2PLT', maxPlt: 2, baseFee: 55000, ratePerKm: 1100 },
-        { key: '2.5톤', label: '2.5톤', capacity: '4PLT', maxPlt: 4, baseFee: 85000, ratePerKm: 1350 },
-        { key: '3.5톤', label: '3.5톤', capacity: '6PLT', maxPlt: 6, baseFee: 105000, ratePerKm: 1500 },
-        { key: '5톤', label: '5톤', capacity: '8~12PLT', maxPlt: 12, baseFee: 135000, ratePerKm: 1850 },
-        { key: '11톤', label: '11톤', capacity: '18PLT', maxPlt: 18, baseFee: 195000, ratePerKm: 2350 },
-        { key: '25톤', label: '25톤', capacity: '22~24PLT', maxPlt: 24, baseFee: 260000, ratePerKm: 2950 }
+        { key: '5톤', label: '5톤', capacity: '7~8PLT', maxPlt: 8, baseFee: 118000, ratePerKm: 890, estimated: true },
+        { key: '11톤', label: '11톤·5톤축차', capacity: '12PLT (2L만 14)', maxPlt: 12, maxPlt2L: 14, baseFee: 158000, ratePerKm: 1190 },
+        { key: '22톤', label: '22톤', capacity: '18PLT', maxPlt: 18, baseFee: 175000, ratePerKm: 1320 }
       ];
+
+      const VAT_RATE = 0.1;
+
+      // 출고담당자 실측 운임 (2~3년 전 대략값, 원·부가세 별도)
+      // km는 OSRM 실도로 경로로 잰 거리(부산은 부산시청 기준)
+      const DEFAULT_REFERENCE_RATES = [
+        { from: '하이엠', to: '창원', product: 'PC', plt: 18, fee: 240000, km: 40.2 },
+        { from: '하이엠', to: '부산', product: 'PC', plt: 18, fee: 297000, km: 81.3 },
+        { from: '하이엠', to: '함안', product: 'PC', plt: 18, fee: 191000, km: 35.9 },
+        { from: '하이엠', to: '거제', product: 'PC', plt: 18, fee: 240000, km: 51.8 },
+        { from: '하이엠', to: '진주', product: 'PC', plt: 14, fee: 260000, km: 36.1 },
+        { from: '하이엠', to: '진주', product: 'PC', plt: 18, fee: 300000, km: 36.1 },
+        { from: '알프스', to: '광양', product: 'PET', plt: 12, fee: 360000, km: 179.7 },
+        { from: '알프스', to: '광양', product: 'PET', plt: 18, fee: 400000, km: 179.7 },
+        { from: '알프스', to: '부산', product: 'PET', plt: 12, fee: 180000, km: 58.7 },
+        { from: '알프스', to: '부산', product: 'PET', plt: 18, fee: 210000, km: 58.7 },
+        { from: '알프스', to: '속초', product: 'PET', plt: 12, fee: 630000, km: 369.3 },
+        { from: '알프스', to: '속초', product: 'PET', plt: 18, fee: 680000, km: 369.3 },
+        { from: '삼정', to: '진주', product: 'PET', plt: 14, fee: 280000, km: 140.8 },
+        { from: '삼정', to: '진주', product: 'PET', plt: 18, fee: 320000, km: 140.8 }
+      ];
+      // 실측이 쌓이기 전 기본 공식 (보정 실패 시 되돌아갈 값)
+      const DEFAULT_FARES = {};
+      VEHICLE_SPECS.forEach(v => { DEFAULT_FARES[v.key] = { baseFee: v.baseFee, ratePerKm: v.ratePerKm }; });
+      // 실측이 부족한 차급은 22톤 공식에 이 비율을 곱해 씀
+      const RATIO_TO_22T = { '5톤': 0.68, '11톤': 0.9, '22톤': 1 };
+
+      const REF_ORIGIN_KEYWORDS = {
+        '하이엠': ['하이엠', '구만면'],
+        '알프스': ['알프스', '상북면'],
+        '삼정': ['삼정', '두서면']
+      };
 
       // 지오코딩 실패 시 행정구역 2차 폴백 좌표
       const REGION_FALLBACK_COORDS = {
@@ -732,17 +809,23 @@
         customProductName: '',
         palletCount: 18,
         unitPerPallet: 80,
-        vehicleKey: '11톤',
+        vehicleKey: '22톤',
         tripMode: '편도', // '편도' | '왕복'
         roundSurchargePct: 80,
         fareMode: 'standard', // 'standard' | 'manual'
-        manualBaseFee: 195000,
-        manualRatePerKm: 2250,
+        manualBaseFee: 175000,
+        manualRatePerKm: 1320,
+        fareAdjustPct: 0,
+        distanceSource: 'straight', // 'road' | 'straight' | 'manual'
+        routeMinutes: 0,
         straightKm: 0,
         distanceKm: 0,
         baseCost: 0,
         favorites: [],
         history: [],
+        referenceRates: DEFAULT_REFERENCE_RATES.map(r => ({ id: '', basis: '2~3년 전', note: '', ...r })),
+        refFromSheet: false,
+        fareModel: {},
         postcodeTarget: 'dest'
       };
 
@@ -751,6 +834,10 @@
       // =========================================================
       // 3. 유틸리티 & 토큰 저장소 (sessionStorage + localStorage)
       // =========================================================
+      function escapeHtml(v) {
+        return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+
       function formatWon(val) {
         return `${Math.round(Number(val) || 0).toLocaleString('ko-KR')}원`;
       }
@@ -902,7 +989,7 @@
         return {
           id: String(row['ID'] || row.id || `FAV_${idx}`),
           category: String(row['구분'] || row.category || '거래처'),
-          name: String(row['명칭'] || row.name || ''),
+          name: String(row['명칭'] || row['거점명'] || row.name || ''),
           address: String(row['주소'] || row.address || ''),
           lat: Number(row['위도'] || row.lat) || 0,
           lng: Number(row['경도'] || row.lng) || 0,
@@ -911,7 +998,34 @@
         };
       }
 
+      function normalizeReferenceRow(row, idx) {
+        const num = v => Number(String(v ?? '').replace(/[^0-9.\-]/g, '')) || 0;
+        let basis = row['기준시점'] ?? row.basis ?? '';
+        if (basis && typeof basis === 'string' && basis.includes('T')) basis = basis.slice(0, 7);
+        return {
+          id: String(row['ID'] || row.id || ''),
+          from: String(row['출발지'] || row['출고지'] || row.from || '').trim(),
+          to: String(row['도착지'] || row.to || '').trim(),
+          product: String(row['품목'] || row.product || '').trim(),
+          plt: num(row['파레트'] ?? row['파렛트'] ?? row.plt),
+          fee: num(row['금액(별도)'] ?? row.fee),
+          km: num(row['거리(km)'] ?? row.km),
+          basis: String(basis || ''),
+          note: String(row['비고'] || row.note || '')
+        };
+      }
+
       function applySheetData(data) {
+        if (Array.isArray(data.referenceRates)) {
+          state.referenceRates = data.referenceRates
+            .map((r, i) => normalizeReferenceRow(r, i))
+            .filter(r => r.from && r.to && r.fee > 0 && r.plt > 0);
+          state.refFromSheet = true;
+          rebuildFareModel();
+          applyFare();
+          renderCalculationSummary();
+        }
+
         if (Array.isArray(data.favorites)) {
           state.favorites = data.favorites
             .map((r, i) => normalizeFavoriteRow(r, i))
@@ -988,39 +1102,158 @@
         return 1.0;
       }
 
-      function computeFareForVehicle(vehicleKey, distanceKm) {
-        const dist = Math.max(0, Number(distanceKm) || 0);
-        const tripMultiplier = getTripMultiplier();
+      function vehicleClassForPallet(plt) {
+        if (plt <= 8) return '5톤';
+        if (plt <= 14) return '11톤';
+        return '22톤';
+      }
 
+      // 최소제곱으로 금액 = 기본료 + km당단가 × km 맞추기 (3건 이상, 거리 폭 50km 이상일 때만)
+      function fitLinear(points) {
+        if (points.length < 3) return null;
+        const xs = points.map(p => p.km);
+        if (Math.max(...xs) - Math.min(...xs) < 50) return null;
+        const n = points.length;
+        const mx = xs.reduce((a, b) => a + b, 0) / n;
+        const my = points.reduce((a, p) => a + p.fee, 0) / n;
+        let sxy = 0, sxx = 0;
+        points.forEach(p => { sxy += (p.km - mx) * (p.fee - my); sxx += (p.km - mx) ** 2; });
+        const rate = sxy / sxx;
+        const base = my - rate * mx;
+        if (!(rate > 0) || !(base >= 0)) return null;
+        return { baseFee: Math.round(base / 1000) * 1000, ratePerKm: Math.round(rate / 10) * 10, n };
+      }
+
+      // 실측운임으로 차급별 공식을 다시 계산
+      function rebuildFareModel() {
+        const groups = { '5톤': [], '11톤': [], '22톤': [] };
+        state.referenceRates.forEach(r => {
+          if (r.km > 0 && r.fee > 0) groups[vehicleClassForPallet(r.plt)].push(r);
+        });
+        const fits = {};
+        Object.keys(groups).forEach(k => { fits[k] = fitLinear(groups[k]); });
+
+        let anchor22 = null;
+        if (fits['22톤']) anchor22 = fits['22톤'];
+        else if (fits['11톤']) anchor22 = { baseFee: fits['11톤'].baseFee / RATIO_TO_22T['11톤'], ratePerKm: fits['11톤'].ratePerKm / RATIO_TO_22T['11톤'] };
+
+        VEHICLE_SPECS.forEach(spec => {
+          const fit = fits[spec.key];
+          let model;
+          if (fit) {
+            model = { baseFee: fit.baseFee, ratePerKm: fit.ratePerKm, source: `실측 ${fit.n}건으로 보정` };
+          } else if (anchor22) {
+            const ratio = RATIO_TO_22T[spec.key];
+            model = {
+              baseFee: Math.round((anchor22.baseFee * ratio) / 1000) * 1000,
+              ratePerKm: Math.round((anchor22.ratePerKm * ratio) / 10) * 10,
+              source: `실측 부족 → 22톤의 ${Math.round(ratio * 100)}%로 추정`
+            };
+          } else {
+            model = { ...DEFAULT_FARES[spec.key], source: '실측 부족 → 기본값' };
+          }
+          spec.baseFee = model.baseFee;
+          spec.ratePerKm = model.ratePerKm;
+          spec.estimated = !fit;
+          state.fareModel[spec.key] = model;
+        });
+        renderFareModelText();
+      }
+
+      function renderFareModelText() {
+        const el = document.getElementById('fareModelText');
+        if (!el) return;
+        const withKm = state.referenceRates.filter(r => r.km > 0).length;
+        const noKm = state.referenceRates.length - withKm;
+        el.innerHTML = VEHICLE_SPECS.map(spec => {
+          const m = state.fareModel[spec.key] || {};
+          return `<div><b>${escapeHtml(spec.label)}</b>: ${formatWon(spec.baseFee)} + km당 ${formatWon(spec.ratePerKm)} <span class="text-sky-700">(${escapeHtml(m.source || '')})</span></div>`;
+        }).join('') +
+          (noKm > 0 ? `<div class="text-amber-700">거리(km)가 비어 있는 실측 ${noKm}건은 보정에서 빠졌어요. 계산기에서 [실측 추가]로 넣으면 거리가 자동으로 채워져요.</div>` : '') +
+          (state.refFromSheet ? '' : '<div class="text-slate-500">시트에서 실측운임을 아직 못 불러와 기본 14건을 쓰는 중이에요.</div>');
+      }
+
+      // 해당 차량 1대가 싣는 최대 파레트 (11톤·5톤축차는 PET 2L만 실으면 14PLT)
+      function getVehicleCapacity(spec) {
+        if (spec.maxPlt2L && state.productKey === 'PET 2L') return spec.maxPlt2L;
+        return spec.maxPlt;
+      }
+
+      function getTrucksNeeded(spec) {
+        const plt = Math.max(1, Number(state.palletCount) || 1);
+        return Math.max(1, Math.ceil(plt / getVehicleCapacity(spec)));
+      }
+
+      // 차량 1대 편도 운임 (부가세 별도)
+      function computeSingleTruckFare(spec, distanceKm) {
+        const dist = Math.max(0, Number(distanceKm) || 0);
         if (state.fareMode === 'manual') {
           const baseFee = Math.max(0, Number(state.manualBaseFee) || 0);
           const ratePerKm = Math.max(0, Number(state.manualRatePerKm) || 0);
-          const raw = (baseFee + dist * ratePerKm) * tripMultiplier;
-          return Math.round(raw);
+          return baseFee + dist * ratePerKm;
         }
+        const adjust = 1 + (Number(state.fareAdjustPct) || 0) / 100;
+        return (spec.baseFee + dist * spec.ratePerKm) * adjust;
+      }
 
-        const spec = VEHICLE_SPECS.find(v => v.key === vehicleKey) || VEHICLE_SPECS[4];
-        // 거리 구간 체감 요율 적용
-        let tierFactor = 1.0;
-        if (dist > 250) tierFactor = 0.86;
-        else if (dist > 150) tierFactor = 0.92;
-        else if (dist > 80) tierFactor = 0.96;
-
-        const raw = (spec.baseFee + dist * spec.ratePerKm * tierFactor) * tripMultiplier;
-        return Math.round(raw);
+      // 기준물류비 = 1대 운임 × 운행방식 배수 × 필요 대수 (부가세 별도, 100원 단위 반올림)
+      function computeFareForVehicle(vehicleKey, distanceKm) {
+        const spec = VEHICLE_SPECS.find(v => v.key === vehicleKey) || VEHICLE_SPECS[VEHICLE_SPECS.length - 1];
+        const raw = computeSingleTruckFare(spec, distanceKm) * getTripMultiplier() * getTrucksNeeded(spec);
+        return Math.round(raw / 100) * 100;
       }
 
       function recommendVehicleByPallet(palletCount) {
         const plt = Math.max(1, Number(palletCount) || 1);
-        if (plt <= 2) return '1톤';
-        if (plt <= 4) return '2.5톤';
-        if (plt <= 6) return '3.5톤';
-        if (plt <= 12) return '5톤';
-        if (plt <= 18) return '11톤';
-        return '25톤';
+        for (const spec of VEHICLE_SPECS) {
+          if (plt <= getVehicleCapacity(spec)) return spec.key;
+        }
+        return VEHICLE_SPECS[VEHICLE_SPECS.length - 1].key;
       }
 
-      function recalculateDistanceAndFare() {
+      function applyFare() {
+        state.baseCost = computeFareForVehicle(state.vehicleKey, state.distanceKm);
+        document.getElementById('baseCostInput').value = state.baseCost;
+      }
+
+      function updateDistanceHint() {
+        const hint = document.getElementById('straightDistHint');
+        if (state.distanceSource === 'road') {
+          hint.className = 'mt-1 text-[11px] text-emerald-700 font-semibold';
+          hint.textContent = `실도로 경로 기준 (약 ${Math.round(state.routeMinutes)}분 소요)`;
+        } else if (state.distanceSource === 'manual') {
+          hint.className = 'mt-1 text-[11px] text-slate-500';
+          hint.textContent = '직접 입력한 거리 적용';
+        } else if (state.distanceSource === 'loading') {
+          hint.className = 'mt-1 text-[11px] text-slate-400';
+          hint.textContent = `실도로 경로 조회 중... (임시: 직선 ${state.straightKm.toFixed(1)}km × 1.28)`;
+        } else {
+          hint.className = 'mt-1 text-[11px] text-amber-700 font-semibold';
+          hint.textContent = `경로 조회 실패 → 직선 ${state.straightKm.toFixed(1)}km × 1.28 추정치`;
+        }
+      }
+
+      // 실도로 거리: OSRM 공개 경로 서버 (키 불필요). 실패하면 직선×1.28로 대체.
+      async function fetchRoadRoute(o, d) {
+        const url = `https://router.project-osrm.org/route/v1/driving/${o.lng},${o.lat};${d.lng},${d.lat}?overview=false`;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
+        try {
+          const res = await fetch(url, { signal: ctrl.signal });
+          if (!res.ok) return null;
+          const j = await res.json();
+          if (j.code !== 'Ok' || !j.routes || !j.routes[0]) return null;
+          return { km: j.routes[0].distance / 1000, minutes: j.routes[0].duration / 60 };
+        } catch (e) {
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      let routeRequestSeq = 0;
+
+      async function recalculateDistanceAndFare() {
         const straight = calculateHaversineKm(
           state.origin.lat,
           state.origin.lng,
@@ -1029,13 +1262,32 @@
         );
         state.straightKm = Number(straight.toFixed(1));
         state.distanceKm = Number((straight * ROAD_CORRECTION_FACTOR).toFixed(1));
-        state.baseCost = computeFareForVehicle(state.vehicleKey, state.distanceKm);
-
+        state.distanceSource = 'loading';
+        applyFare();
         document.getElementById('distanceKmInput').value = state.distanceKm.toFixed(1);
-        document.getElementById('baseCostInput').value = state.baseCost;
-        document.getElementById('straightDistHint').textContent =
-          `직선 ${state.straightKm.toFixed(1)}km × 1.28 보정 = ${state.distanceKm.toFixed(1)}km`;
+        updateDistanceHint();
+        renderCalculationSummary();
 
+        if (straight <= 0) {
+          state.distanceSource = 'straight';
+          updateDistanceHint();
+          return;
+        }
+
+        const seq = ++routeRequestSeq;
+        const route = await fetchRoadRoute(state.origin, state.dest);
+        if (seq !== routeRequestSeq) return; // 그 사이 다른 경로가 선택됨
+
+        if (route) {
+          state.distanceKm = Number(route.km.toFixed(1));
+          state.routeMinutes = route.minutes;
+          state.distanceSource = 'road';
+        } else {
+          state.distanceSource = 'straight';
+        }
+        applyFare();
+        document.getElementById('distanceKmInput').value = state.distanceKm.toFixed(1);
+        updateDistanceHint();
         renderCalculationSummary();
       }
 
@@ -1063,20 +1315,43 @@
         document.getElementById('totalUnitDisplay').textContent = formatNumber(totalUnits);
         document.getElementById('routeHeadline').textContent = `${state.origin.name} → ${state.dest.name}`;
         document.getElementById('summaryBaseCost').textContent = formatWon(baseCost);
-        document.getElementById('summaryVehicleBadge').textContent =
-          `${state.vehicleKey} · ${state.tripMode} · ${dist.toFixed(1)}km`;
         document.getElementById('summaryUnitCost').textContent = `${formatNumber(unitCost)}원`;
         document.getElementById('summaryLoadSpec').textContent =
           `${productName} · ${state.palletCount}PLT (${formatNumber(totalUnits)})`;
         document.getElementById('summaryDistance').textContent = `${dist.toFixed(1)} km`;
         document.getElementById('summaryPerKm').textContent = `km당 약 ${formatWon(perKm)}`;
+        document.getElementById('summaryVatText').textContent = `부가세 포함 ${formatWon(baseCost * (1 + VAT_RATE))} (위 금액은 별도)`;
 
-        document.getElementById('originMetaText').textContent =
-          `${state.origin.address} (위도 ${state.origin.lat.toFixed(4)}, 경도 ${state.origin.lng.toFixed(4)})`;
-        document.getElementById('destMetaText').textContent =
-          `${state.dest.address} (위도 ${state.dest.lat.toFixed(4)}, 경도 ${state.dest.lng.toFixed(4)})`;
+        const spec = VEHICLE_SPECS.find(v => v.key === state.vehicleKey) || VEHICLE_SPECS[VEHICLE_SPECS.length - 1];
+        const trucks = getTrucksNeeded(spec);
+        document.getElementById('summaryVehicleBadge').textContent =
+          `${spec.label}${trucks > 1 ? ` × ${trucks}대` : ''} · ${state.tripMode} · ${dist.toFixed(1)}km`;
+
+        const warnings = [];
+        if (trucks > 1) {
+          warnings.push(`${state.palletCount}PLT는 ${spec.label} 1대(최대 ${getVehicleCapacity(spec)}PLT)에 다 안 실려서 ${trucks}대 기준으로 계산했어요.`);
+        }
+        if (spec.estimated && state.fareMode !== 'manual') {
+          warnings.push(`${spec.label} 운임은 실측 자료가 없어 22톤 대비 비율로 잡은 추정값이에요.`);
+        }
+        if (state.origin.approx) warnings.push(`출발지 좌표를 정확히 못 찾아 '${state.origin.approxLabel}' 중심 좌표로 계산했어요. 거리를 확인해 주세요.`);
+        if (state.dest.approx) warnings.push(`도착지 좌표를 정확히 못 찾아 '${state.dest.approxLabel}' 중심 좌표로 계산했어요. 거리를 확인해 주세요.`);
+        if (state.distanceSource === 'straight') warnings.push('실도로 경로를 못 불러와 직선거리 × 1.28 추정치를 썼어요.');
+        const warnEl = document.getElementById('calcWarnings');
+        warnEl.innerHTML = warnings.map(w => `<div>⚠ ${escapeHtml(w)}</div>`).join('');
+        warnEl.classList.toggle('hidden', warnings.length === 0);
+
+        const originMeta = document.getElementById('originMetaText');
+        originMeta.textContent =
+          `${state.origin.address} (위도 ${state.origin.lat.toFixed(4)}, 경도 ${state.origin.lng.toFixed(4)})${state.origin.approx ? ' · 좌표 추정' : ''}`;
+        originMeta.className = state.origin.approx ? 'text-[11px] text-rose-600 font-semibold truncate' : 'text-[11px] text-slate-500 truncate';
+        const destMeta = document.getElementById('destMetaText');
+        destMeta.textContent =
+          `${state.dest.address} (위도 ${state.dest.lat.toFixed(4)}, 경도 ${state.dest.lng.toFixed(4)})${state.dest.approx ? ' · 좌표 추정' : ''}`;
+        destMeta.className = state.dest.approx ? 'text-[11px] text-rose-600 font-semibold truncate' : 'text-[11px] text-slate-500 truncate';
 
         renderVehicleComparisonTable();
+        renderReferenceRates();
       }
 
       function renderVehicleComparisonTable() {
@@ -1092,6 +1367,7 @@
             ? (Number(state.baseCost) || 0)
             : computeFareForVehicle(spec.key, state.distanceKm);
           const unitCost = totalUnits > 0 ? Math.round(fare / totalUnits) : 0;
+          const trucks = getTrucksNeeded(spec);
 
           const tr = document.createElement('tr');
           tr.className = isSelected
@@ -1103,21 +1379,133 @@
               ${spec.label}
               ${isSelected ? '<span class="ml-1.5 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">선택됨</span>' : ''}
             </td>
-            <td class="py-2.5 px-3 text-slate-600">${spec.capacity}</td>
+            <td class="py-2.5 px-3 text-slate-600">${spec.capacity}${trucks > 1 ? ` · <b class="text-rose-600">${trucks}대 필요</b>` : ''}${spec.estimated ? ' · <span class="text-amber-600">추정</span>' : ''}</td>
             <td class="py-2.5 px-3 text-right font-extrabold text-sky-700">${formatWon(fare)}</td>
-            <td class="py-2.5 px-3 text-right font-bold text-emerald-700">${formatNumber(unitCost)}원/박스</td>
+            <td class="py-2.5 px-3 text-right font-bold text-emerald-700">${formatNumber(unitCost)}원</td>
           `;
 
           tr.addEventListener('click', () => {
             state.vehicleKey = spec.key;
-            state.baseCost = computeFareForVehicle(state.vehicleKey, state.distanceKm);
-            document.getElementById('baseCostInput').value = state.baseCost;
+            applyFare();
             syncOptionButtonsUI();
             renderCalculationSummary();
           });
 
           tbody.appendChild(tr);
         });
+      }
+
+      function refPlaceKey(name) {
+        return String(name || '').replace(/\(.*?\)/g, '').trim();
+      }
+
+      function isRefMatched(r) {
+        const originText = `${state.origin.name} ${state.origin.address}`;
+        const destText = `${state.dest.name} ${state.dest.address}`;
+        const fromKey = refPlaceKey(r.from);
+        const toKey = refPlaceKey(r.to);
+        const aliases = REF_ORIGIN_KEYWORDS[fromKey] || [];
+        const fromOk = fromKey && (originText.includes(fromKey) || aliases.some(w => originText.includes(w)) || fromKey.includes(state.origin.name));
+        const toOk = toKey && (destText.includes(toKey) || toKey.includes(state.dest.name));
+        return Boolean(fromOk && toOk);
+      }
+
+      function renderReferenceRates() {
+        const tbody = document.getElementById('referenceRatesBody');
+        if (!tbody) return;
+        const adjust = 1 + (Number(state.fareAdjustPct) || 0) / 100;
+        document.getElementById('refCountBadge').textContent = `${state.referenceRates.length}건`;
+        document.getElementById('refAddRouteText').textContent =
+          `(${state.origin.name} → ${state.dest.name} · ${getEffectiveProductName()} · ${state.palletCount}PLT · ${Number(state.distanceKm).toFixed(1)}km)`;
+
+        if (state.referenceRates.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400">등록된 실측 운임이 없습니다.</td></tr>';
+          return;
+        }
+
+        const rows = state.referenceRates.map((r, idx) => ({ r, idx, matched: isRefMatched(r) }));
+        rows.sort((x, y) => (y.matched - x.matched) || (x.idx - y.idx));
+        tbody.innerHTML = rows.map(({ r, idx, matched }) => {
+          const spec = VEHICLE_SPECS.find(v => v.key === vehicleClassForPallet(r.plt));
+          let estCell = '<span class="text-slate-400">거리 없음</span>';
+          if (r.km > 0) {
+            const est = Math.round(((spec.baseFee + r.km * spec.ratePerKm) * adjust) / 100) * 100;
+            const diffPct = Math.round(((est - r.fee) / r.fee) * 100);
+            estCell = `${formatWon(est)} <span class="${Math.abs(diffPct) > 20 ? 'text-rose-600' : 'text-slate-400'} font-normal">(${diffPct > 0 ? '+' : ''}${diffPct}%)</span>`;
+          }
+          return `
+            <tr class="${matched ? 'bg-amber-50 font-bold text-amber-950' : ''}" title="${escapeHtml(r.note)}">
+              <td class="py-2 px-3 whitespace-nowrap">${matched ? '★ ' : ''}${escapeHtml(r.from)} → ${escapeHtml(r.to)}${r.km > 0 ? ` <span class="text-slate-400 font-normal">(${r.km}km)</span>` : ''}</td>
+              <td class="py-2 px-3">${escapeHtml(r.product)}</td>
+              <td class="py-2 px-3 text-right">${r.plt}</td>
+              <td class="py-2 px-3 text-right">${formatWon(r.fee)}</td>
+              <td class="py-2 px-3 text-right text-slate-500">${formatWon(r.fee * (1 + VAT_RATE))}</td>
+              <td class="py-2 px-3 text-right">${estCell}</td>
+              <td class="py-2 px-3 whitespace-nowrap text-slate-500">${escapeHtml(r.basis || '-')}</td>
+              <td class="py-2 px-3 text-center">${r.id ? `<button type="button" data-ref-del="${idx}" class="rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white px-2 py-0.5 text-[11px] font-bold text-rose-700 transition">삭제</button>` : ''}</td>
+            </tr>`;
+        }).join('');
+
+        tbody.querySelectorAll('[data-ref-del]').forEach(btn => {
+          btn.addEventListener('click', () => handleDeleteReference(state.referenceRates[Number(btn.dataset.refDel)]));
+        });
+      }
+
+      async function handleAddReference() {
+        const fee = Number(document.getElementById('refFeeInput').value) || 0;
+        if (fee <= 0) {
+          showToast('실제로 낸(또는 견적받은) 금액을 부가세 별도로 입력해 주세요.');
+          return;
+        }
+        if (!(state.distanceKm > 0)) {
+          showToast('주행거리가 0이에요. 출발지·도착지를 확인해 주세요.');
+          return;
+        }
+        const btn = document.getElementById('btnAddReference');
+        btn.disabled = true;
+        try {
+          const resp = await requestAppsScript({
+            action: 'saveReference',
+            item: {
+              id: 'REF_' + Date.now(),
+              from: state.origin.name,
+              to: state.dest.name,
+              product: getEffectiveProductName(),
+              plt: state.palletCount,
+              fee,
+              km: Number(Number(state.distanceKm).toFixed(1)),
+              basis: (document.getElementById('refBasisInput').value || '').trim(),
+              note: (document.getElementById('refNoteInput').value || '').trim()
+            }
+          }, 'POST');
+          if (resp && resp.ok === true && Array.isArray(resp.referenceRates)) {
+            applySheetData(resp);
+            document.getElementById('refFeeInput').value = '';
+            document.getElementById('refNoteInput').value = '';
+            showToast('실측 운임을 시트에 추가하고 운임 공식을 다시 보정했어요.');
+          } else if (resp && resp.ok === true) {
+            showToast('서버(Code.gs)가 아직 실측 저장을 지원하지 않아요. 새 Code.gs를 배포해 주세요.');
+          } else {
+            showToast('실측 저장에 실패했습니다. 인증 상태를 확인해 주세요.');
+          }
+        } catch (err) {
+          showToast('실측 저장 중 오류가 발생했습니다.');
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      async function handleDeleteReference(r) {
+        if (!r || !r.id) return;
+        try {
+          const resp = await requestAppsScript({ action: 'deleteReference', id: r.id }, 'POST');
+          if (resp && resp.ok === true) {
+            applySheetData(resp);
+            showToast(`'${r.from} → ${r.to}' 실측을 삭제했어요.`);
+          }
+        } catch (err) {
+          showToast('실측 삭제 중 오류가 발생했습니다.');
+        }
       }
 
       // =========================================================
@@ -1134,22 +1522,52 @@
         return [35.2571, 128.6189];
       }
 
-      async function geocodeAddress(address, sigungu, bname) {
-        const [fbLat, fbLng] = fallbackCoordsByRegion(sigungu, bname);
+      async function nominatimSearch(q) {
         try {
-          const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=kr&limit=1&q=${encodeURIComponent(address)}`;
+          const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=kr&limit=1&q=${encodeURIComponent(q)}`;
           const res = await fetch(url, { headers: { 'Accept-Language': 'ko' } });
-          if (res.ok) {
-            const list = await res.json();
-            if (Array.isArray(list) && list.length > 0) {
-              return {
-                lat: Number(list[0].lat),
-                lng: Number(list[0].lon)
-              };
-            }
+          if (!res.ok) return null;
+          const list = await res.json();
+          if (Array.isArray(list) && list.length > 0) {
+            return { lat: Number(list[0].lat), lng: Number(list[0].lon) };
           }
         } catch (e) {}
-        return { lat: fbLat, lng: fbLng };
+        return null;
+      }
+
+      // 주소 → 좌표. 정확한 주소부터 도로명·읍면동 순으로 넓혀가며 찾고,
+      // 끝내 못 찾으면 시·군 중심 좌표를 쓰되 approx 표시를 붙여 화면에 경고합니다.
+      async function geocodeAddress(address, sigungu, bname, roadname) {
+        const addr = String(address || '').trim();
+        const sg = String(sigungu || '').trim();
+        const attempts = [];
+        if (addr) attempts.push(addr);
+        const noNumber = addr.replace(/\s*(산\s*)?\d+(-\d+)?\s*$/, '').trim();
+        if (noNumber && noNumber !== addr) attempts.push(noNumber);
+        if (roadname && sg) attempts.push(`${roadname}, ${sg}`);
+        if (bname && sg) attempts.push(`${bname}, ${sg}`);
+        const parts = addr.split(/\s+/);
+        if (!bname && parts.length >= 3) {
+          const dong = parts.find((p, i) => i >= 1 && /(읍|면|동|리|가)$/.test(p));
+          if (dong) attempts.push(`${dong}, ${parts.slice(0, parts.indexOf(dong)).join(' ')}`);
+        }
+
+        const tried = new Set();
+        for (const q of attempts) {
+          if (tried.has(q)) continue;
+          tried.add(q);
+          const hit = await nominatimSearch(q);
+          if (hit) return { ...hit, approx: q !== addr && q !== noNumber, approxLabel: q };
+        }
+
+        const regionText = sg || addr;
+        for (const key of Object.keys(REGION_FALLBACK_COORDS)) {
+          if (regionText && (regionText.includes(key) || (sg && key.includes(sg)))) {
+            const [lat, lng] = REGION_FALLBACK_COORDS[key];
+            return { lat, lng, approx: true, approxLabel: key };
+          }
+        }
+        return null; // 지역조차 모름 → 호출한 쪽에서 좌표를 바꾸지 않고 경고
       }
 
       function openPostcodeSearch(target) {
@@ -1177,14 +1595,25 @@
           oncomplete: async function (data) {
             const roadOrJibun = data.roadAddress || data.jibunAddress || data.address || '';
             const placeName = data.buildingName || data.bname || roadOrJibun;
-            const coords = await geocodeAddress(roadOrJibun, data.sigungu, data.bname);
+            const sigunguFull = [data.sido, data.sigungu].filter(Boolean).join(' ');
+            let coords = await geocodeAddress(roadOrJibun, sigunguFull, data.bname, data.roadname);
+            if (!coords && data.jibunAddress && data.jibunAddress !== roadOrJibun) {
+              coords = await geocodeAddress(data.jibunAddress, sigunguFull, data.bname, '');
+            }
+            if (!coords) {
+              closePostcodeModal();
+              showToast('주소 좌표를 찾지 못했어요. 주행거리를 직접 입력해 주세요.');
+              return;
+            }
 
             if (state.postcodeTarget === 'origin') {
               state.origin = {
                 name: placeName,
                 address: roadOrJibun,
                 lat: coords.lat,
-                lng: coords.lng
+                lng: coords.lng,
+                approx: coords.approx,
+                approxLabel: coords.approxLabel
               };
               document.getElementById('originNameInput').value = placeName;
               document.getElementById('originAddressInput').value = roadOrJibun;
@@ -1193,7 +1622,9 @@
                 name: placeName,
                 address: roadOrJibun,
                 lat: coords.lat,
-                lng: coords.lng
+                lng: coords.lng,
+                approx: coords.approx,
+                approxLabel: coords.approxLabel
               };
               document.getElementById('destNameInput').value = placeName;
               document.getElementById('destAddressInput').value = roadOrJibun;
@@ -1201,7 +1632,9 @@
 
             closePostcodeModal();
             recalculateDistanceAndFare();
-            showToast('주소가 적용되어 주행거리와 물류비가 재계산되었습니다.');
+            showToast(coords.approx
+              ? `정확한 좌표를 못 찾아 '${coords.approxLabel}' 기준으로 계산했어요. 거리를 확인해 주세요.`
+              : '주소가 적용되어 주행거리와 물류비가 재계산되었습니다.');
           }
         }).embed(container);
       }
@@ -1279,7 +1712,12 @@
         const totalUnits = pallet * unitPerPlt;
         const baseCost = Math.max(0, Number(state.baseCost) || 0);
         const unitCost = totalUnits > 0 ? Math.round(baseCost / totalUnits) : 0;
-        const note = (document.getElementById('historyNoteInput').value || '').trim();
+        const userNote = (document.getElementById('historyNoteInput').value || '').trim();
+        const vSpec = VEHICLE_SPECS.find(v => v.key === state.vehicleKey) || VEHICLE_SPECS[VEHICLE_SPECS.length - 1];
+        const vTrucks = getTrucksNeeded(vSpec);
+        const vehicleText = `${vSpec.label}${vTrucks > 1 ? ` ×${vTrucks}대` : ''}`;
+        // 차량 톤수는 기존 시트 컬럼에 없어서 비고 앞에 [차량] 형태로 함께 기록
+        const note = `[${vehicleText}] ${userNote}`.trim();
 
         const btn = document.getElementById('btnSaveHistory');
         btn.disabled = true;
@@ -1295,7 +1733,8 @@
               destination: destName,
               distance,
               product: productName,
-              vehicle: productName,
+              vehicle: vehicleText,
+              '차량톤수': vehicleText,
               tripType,
               pallet,
               unitPerPlt,
@@ -1469,6 +1908,8 @@
           btn.addEventListener('click', () => {
             state.productKey = p.key;
             state.unitPerPallet = p.defaultUnitPerPlt;
+            state.vehicleKey = recommendVehicleByPallet(state.palletCount);
+            applyFare();
             document.getElementById('unitPerPalletInput').value = p.defaultUnitPerPlt;
             const customWrap = document.getElementById('customProductWrap');
             if (p.key === '기타 직접입력') {
@@ -1491,6 +1932,7 @@
           btn.dataset.vehicle = spec.key;
           btn.className = 'vehicle-select-btn rounded-xl border px-3 py-2 text-xs font-extrabold transition';
           btn.innerHTML = `<div>${spec.label}</div><div class="text-[10px] font-medium opacity-80">${spec.capacity}</div>`;
+          if (spec.estimated) btn.title = '실측 자료가 없어 추정 운임입니다';
           btn.addEventListener('click', () => {
             state.vehicleKey = spec.key;
             state.baseCost = computeFareForVehicle(state.vehicleKey, state.distanceKm);
@@ -1611,17 +2053,17 @@
           const tr = document.createElement('tr');
           tr.className = 'hover:bg-slate-50 transition';
           tr.innerHTML = `
-            <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${item.createdAt}</td>
+            <td class="py-2.5 px-3 text-slate-500 whitespace-nowrap">${escapeHtml(item.createdAt)}</td>
             <td class="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">
-              <span>${item.origin}</span>
+              <span>${escapeHtml(item.origin)}</span>
               <span class="text-sky-600 mx-1">→</span>
-              <span>${item.destination}</span>
+              <span>${escapeHtml(item.destination)}</span>
             </td>
             <td class="py-2.5 px-3 whitespace-nowrap text-slate-700">
-              ${item.distance}km · <span class="font-semibold">${item.tripType}</span>
+              ${escapeHtml(item.distance)}km · <span class="font-semibold">${escapeHtml(item.tripType)}</span>
             </td>
             <td class="py-2.5 px-3 whitespace-nowrap text-slate-700">
-              <span class="font-bold text-slate-900">${item.product}</span>
+              <span class="font-bold text-slate-900">${escapeHtml(item.product)}</span>
               <span class="text-slate-500 ml-1">(${item.pallet}PLT / ${formatNumber(item.totalUnits)})</span>
             </td>
             <td class="py-2.5 px-3 text-right whitespace-nowrap font-extrabold text-sky-700">
@@ -1630,8 +2072,8 @@
             <td class="py-2.5 px-3 text-right whitespace-nowrap font-bold text-emerald-700">
               ${formatNumber(item.unitCost)}원
             </td>
-            <td class="py-2.5 px-3 text-slate-600 max-w-[140px] truncate" title="${item.note || ''}">
-              ${item.note || '-'}
+            <td class="py-2.5 px-3 text-slate-600 max-w-[140px] truncate" title="${escapeHtml(item.note)}">
+              ${escapeHtml(item.note || '-')}
             </td>
             <td class="py-2.5 px-3 text-center whitespace-nowrap">
               <button type="button" class="del-his-btn rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-600 hover:text-white px-2 py-1 text-[11px] font-bold text-rose-700 transition">
@@ -1732,9 +2174,16 @@
           const addr = e.target.value.trim();
           state.origin.address = addr;
           if (addr) {
-            const coords = await geocodeAddress(addr, addr, '');
+            const coords = await geocodeAddress(addr, '', '', '');
+            if (!coords) {
+              showToast('주소 좌표를 찾지 못했어요. 주소를 다시 확인하거나 주행거리를 직접 입력해 주세요.');
+              return;
+            }
             state.origin.lat = coords.lat;
             state.origin.lng = coords.lng;
+            state.origin.approx = coords.approx;
+            state.origin.approxLabel = coords.approxLabel;
+            if (coords.approx) showToast(`정확한 좌표를 못 찾아 '${coords.approxLabel}' 기준으로 계산했어요.`);
             recalculateDistanceAndFare();
           }
         });
@@ -1747,9 +2196,16 @@
           const addr = e.target.value.trim();
           state.dest.address = addr;
           if (addr) {
-            const coords = await geocodeAddress(addr, addr, '');
+            const coords = await geocodeAddress(addr, '', '', '');
+            if (!coords) {
+              showToast('주소 좌표를 찾지 못했어요. 주소를 다시 확인하거나 주행거리를 직접 입력해 주세요.');
+              return;
+            }
             state.dest.lat = coords.lat;
             state.dest.lng = coords.lng;
+            state.dest.approx = coords.approx;
+            state.dest.approxLabel = coords.approxLabel;
+            if (coords.approx) showToast(`정확한 좌표를 못 찾아 '${coords.approxLabel}' 기준으로 계산했어요.`);
             recalculateDistanceAndFare();
           }
         });
@@ -1764,6 +2220,7 @@
           const plt = Math.max(1, parseInt(e.target.value, 10) || 1);
           state.palletCount = plt;
           state.vehicleKey = recommendVehicleByPallet(plt);
+          renderVehicleComparisonTable();
           state.baseCost = computeFareForVehicle(state.vehicleKey, state.distanceKm);
           document.getElementById('baseCostInput').value = state.baseCost;
           syncOptionButtonsUI();
@@ -1779,7 +2236,10 @@
         document.getElementById('distanceKmInput').addEventListener('input', e => {
           const val = parseFloat(e.target.value);
           if (!Number.isNaN(val) && val >= 0) {
+            routeRequestSeq++; // 진행 중인 경로 조회 결과가 덮어쓰지 않도록
             state.distanceKm = val;
+            state.distanceSource = 'manual';
+            updateDistanceHint();
             state.baseCost = computeFareForVehicle(state.vehicleKey, state.distanceKm);
             document.getElementById('baseCostInput').value = state.baseCost;
             renderCalculationSummary();
@@ -1815,6 +2275,11 @@
           });
         });
 
+        document.getElementById('fareAdjustInput').addEventListener('input', e => {
+          state.fareAdjustPct = Number(e.target.value) || 0;
+          applyFare();
+          renderCalculationSummary();
+        });
         document.getElementById('manualBaseFeeInput').addEventListener('input', e => {
           state.manualBaseFee = Math.max(0, Number(e.target.value) || 0);
           state.baseCost = computeFareForVehicle(state.vehicleKey, state.distanceKm);
@@ -1834,7 +2299,7 @@
           state.baseCost = computeFareForVehicle(state.vehicleKey, state.distanceKm);
           document.getElementById('baseCostInput').value = state.baseCost;
           renderCalculationSummary();
-          showToast('현재 거리·차량 기준 표준운임으로 재계산되었습니다.');
+          showToast('현재 거리·차량 기준 운임으로 재계산되었습니다.');
         });
 
         document.getElementById('baseCostInput').addEventListener('input', e => {
@@ -1845,6 +2310,7 @@
         // 즐겨찾기 추가 & 구글 시트 저장
         document.getElementById('btnAddFavorite').addEventListener('click', handleSaveFavorite);
         document.getElementById('btnSaveHistory').addEventListener('click', handleSaveHistory);
+        document.getElementById('btnAddReference').addEventListener('click', handleAddReference);
       }
 
       // =========================================================
@@ -1856,6 +2322,8 @@
         document.getElementById('destNameInput').value = state.dest.name;
         document.getElementById('destAddressInput').value = state.dest.address;
 
+        document.getElementById('refBasisInput').value = new Date().toISOString().slice(0, 7);
+        rebuildFareModel();
         renderLocationPresets();
         renderProductAndVehicleButtons();
         renderFavoritesList();
